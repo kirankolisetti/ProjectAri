@@ -17,6 +17,63 @@ registerHooks({
   }
 });
 
+// Track one physical skin vertex under each midfoot throughout flat midstance.
+// Using the same vertex captures fore/aft skating even when sole height is correct.
+function measureMidstanceDrift(ari, THREE, speed, fps) {
+  const skin = ari.root.getObjectByName('Skin');
+  const vertices = skin.geometry.getAttribute('position');
+  const point = new THREE.Vector3();
+  const feet = ['RightFoot', 'LeftFoot'].map((name, i) => {
+    const ankle = skin.skeleton.bones.find(b => b.name.endsWith(name)).getWorldPosition(new THREE.Vector3());
+    let best = Infinity, index = -1;
+    for (let j = 0; j < vertices.count; j++) {
+      if (vertices.getY(j) >= .075) continue;
+      skin.getVertexPosition(j, point).applyMatrix4(skin.matrixWorld);
+      if (Math.abs(point.x - ankle.x) > .07) continue;
+      const distance = point.y + .08 * Math.abs(point.z - ankle.z - .035);
+      if (distance < best) { best = distance; index = j; }
+    }
+    assert.ok(index >= 0, 'Missing sole marker on ' + name);
+    return { index, phaseOffset: i * .5, start: new THREE.Vector3(), active: false, cycles: 0 };
+  });
+
+  let maxDrift = 0;
+  for (let frame = 0; frame < fps * 20; frame++) {
+    ari.root.position.z += speed / fps;
+    ari.update(1 / fps, {speed});
+    if (frame < fps * 3) continue;
+    ari.root.updateMatrixWorld(true);
+    for (const foot of feet) {
+      const phase = (ari.state.phase + foot.phaseOffset) % 1;
+      if (phase < .12 || phase > .40) { foot.active = false; continue; }
+      skin.getVertexPosition(foot.index, point).applyMatrix4(skin.matrixWorld);
+      assert.ok(point.y > -.002 && point.y < .018, 'Midfoot marker lost ground contact');
+      if (!foot.active) {
+        foot.start.copy(point);
+        foot.active = true;
+        foot.cycles++;
+      }
+      maxDrift = Math.max(maxDrift, Math.hypot(point.x - foot.start.x, point.z - foot.start.z));
+    }
+  }
+  assert.ok(feet.every(foot => foot.cycles >= 3), 'Too few measured footfalls');
+  return maxDrift;
+}
+
+async function verifyMidstance(createAri, THREE) {
+  const errors = [];
+  for (const speed of [.2, .4, .6, 1.4]) {
+    const distances = [];
+    for (const fps of [30, 60, 120]) {
+      const drift = measureMidstanceDrift(await createAri(), THREE, speed, fps);
+      distances.push((drift * 100).toFixed(2));
+      if (drift > .02) errors.push(speed + ' m/s at ' + fps + ' Hz: ' + (drift * 100).toFixed(2) + ' cm');
+    }
+    console.log(speed + ' m/s midstance max drift, cm at 30/60/120 Hz: ' + distances.join(' / '));
+  }
+  assert.deepEqual(errors, [], 'Sole drift exceeded the 2 cm gate');
+}
+
 async function verify() {
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
@@ -29,6 +86,7 @@ async function verify() {
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture();
   const { createAri } = await import(new URL('character/ari.js', base).href);
   const point = new THREE.Vector3();
+  await verifyMidstance(createAri, THREE);
 
   for (const speed of [.6, 1.4, 2.2]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');

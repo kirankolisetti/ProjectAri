@@ -186,8 +186,12 @@ function createMotion(root, skin) {
     state.reach = damp(state.reach, reach, 16, dt);
     state.hold = damp(state.hold, options.holding ? 1 : 0, 9, dt);
     state.walk = damp(state.walk, smoothstep(speed, .025, .92) * (1-seated), speed > .05 ? 9 : 12, dt);
-    const stride = lerp(.84, 1.40, smoothstep(speed, .7, 2.55));
-    state.phase = (state.phase + dt*speed/stride) % 1;
+    const fullStride = lerp(.84, 1.40, smoothstep(speed, .7, 2.55));
+    // Shorter steps at creep speed. A stance foot must cover exactly the
+    // distance the body travels in its cycle, independent of upper-body sway.
+    const stride = Math.min(fullStride, speed * 1.25); // At most 1.25 s per walking cycle.
+    const legWeight = stride / fullStride;
+    if (stride > 0) state.phase = (state.phase + dt * speed / stride) % 1;
     root.updateWorldMatrix(true, false);
     parentInverse.copy(root.matrixWorld).invert();
     root.getWorldQuaternion(rootQ);
@@ -248,12 +252,12 @@ function createMotion(root, skin) {
         pitch = .20*(1-t)-.13*t+.12*Math.sin(Math.PI*t);
       }
       const sidestep = .008*Math.sin(phase*tau)*moving;
-      const angle = pitch*moving*(1-sit);
+      const angle = pitch*legWeight*(1-sit);
       const slot = clamp(25+angle*100,0,59.999);
       const lo = Math.floor(slot);
       const soleHeight = lerp(limb.sole[lo],limb.sole[lo+1],slot-lo)+.0009;
-      limb.ankle.set(sign*(.112+sidestep), soleHeight + lift*moving, i===0 ? .006 : -.018)
-        .addScaledVector(direction, offset*moving);
+      limb.ankle.set(sign*(.112+sidestep), soleHeight + lift*legWeight, i===0 ? .006 : -.018)
+        .addScaledVector(direction, offset);
       limb.sitAnkle.set(sign*.132, .103, .321 + .018*i);
       limb.ankle.lerp(limb.sitAnkle, sit);
       solve(limb.leg, limb.ankle, limb.legPole);
