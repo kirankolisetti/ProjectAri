@@ -28,6 +28,8 @@ Once the pelvis has settled, the palm and fingers meet the posed trouser leg. Th
 
 Negative clearance indicates a small mesh overlap. Skin pressure, material stiffness and tendon forces are outside these geometry measurements. Fingers can occlude one another in a single view. The private visual comparison includes front, oblique and underside views and an eight-angle orbit of the case grip.
 
+The packaged build passed all 82 checks across four tours in a visible Chrome WebGL 2 tab. [Recorded measurements and tested revision](evidence/object-handling-verification.json)
+
 ## Reproduce the checks
 
 Run `node tests/run-all.mjs` with the licensed character installed. It covers physics, the rig and apartment inputs, three fixed display rates, a repeatable variable-rate handling tour and startup failure handling. The variable run also samples twenty finger-bone segments across idle, approach, carry, use and release.
