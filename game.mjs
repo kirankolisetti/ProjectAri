@@ -19,7 +19,7 @@ let renderer,display,ari,kit,sim,handling,cupMesh,floorReflection,state='loading
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
 let seat,seatAmount=0,seatAlignedTime=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
 let selectedAction=null
-let riseTime=0,prepareRise=false
+let riseTime=0,prepareRise=false,riseLeanShown=false
 let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
 const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
@@ -229,7 +229,7 @@ function drink(){
 function interact(){
   if(state!=='playing' || task || gesture || sipTime!==null||handling.using)return
   if(seat){
-    if(!standingUp){standingUp=true;prepareRise=seatAmount===1;riseTime=0;riseMeasurement={start:clock,lift:null};ui.prompt('')}
+    if(!standingUp){standingUp=true;prepareRise=seatAmount===1;riseTime=0;riseLeanShown=false;riseMeasurement={start:clock,lift:null,samples:0,maxPitch:-90,minHipY:Infinity,maxHipY:-Infinity};ui.prompt('')}
     return
   }
   const a=nearest();if(!a)return
@@ -287,7 +287,7 @@ function move(dt,pad){
     // liftoff. A player reversing a partial descent is already transferring weight.
     if(standingUp && prepareRise)
       riseLoad=T.MathUtils.smoothstep(riseTime,0,.24)*(1-T.MathUtils.smoothstep(riseTime,.30,.72))
-    if((!prepareRise || riseTime>=.24) && (standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit))
+    if((!prepareRise || riseTime>=.24 && riseLeanShown) && (standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit))
       seatAmount=clamp(seatAmount+dt*(standingUp?-.98:1.17),0,1)
     if(standingUp && prepareRise && seatAmount<1 && riseMeasurement?.lift===null)riseMeasurement.lift=clock;
     const t=seatAmount*seatAmount*(3-2*seatAmount)
@@ -464,6 +464,8 @@ function frame(now){
     move(step,pad)
   }
   positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
+  // Even after a foreground stall, show the loaded forward lean before the hips leave the seat.
+  if(standingUp && prepareRise && seatAmount===1 && riseTime>=.14)riseLeanShown=true
   observeRenderedPose?.()
 }
 async function boot(){
@@ -504,8 +506,17 @@ async function boot(){
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
     const faceMesh=ari.root.getObjectByName('Skin')
     const sections=fingerSections(faceMesh)
+    const riseHips=new T.Vector3(),riseNeck=new T.Vector3();
     const blinkCycle={closed:-1,reopened:-1,peak:0};
     observeRenderedPose=()=>{
+      if(standingUp && prepareRise && seatAmount===1 && riseMeasurement){
+        joints.get('Hips').getWorldPosition(riseHips);joints.get('Neck').getWorldPosition(riseNeck).sub(riseHips);
+        const pitch=Math.atan2(riseNeck.x*Math.sin(bodyYaw)+riseNeck.z*Math.cos(bodyYaw),riseNeck.y)*180/Math.PI;
+        riseMeasurement.samples++;
+        riseMeasurement.maxPitch=Math.max(riseMeasurement.maxPitch,pitch);
+        riseMeasurement.minHipY=Math.min(riseMeasurement.minHipY,riseHips.y);
+        riseMeasurement.maxHipY=Math.max(riseMeasurement.maxHipY,riseHips.y);
+      }
       const amount=faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink];
       if(amount>.93){
         if(blinkCycle.closed<=blinkCycle.reopened){blinkCycle.closed=clock;blinkCycle.peak=amount;}

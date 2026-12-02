@@ -148,9 +148,9 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
       await interactWith(id);
       await until(()=>snap().seat===id && snap().seatAmount===1,4500,'Did not reach '+id);
       await delay(460);
-      cue=pose();dent=window.apartmentQA.surfaceTravel(id);
+      dent=window.apartmentQA.surfaceTravel(id);
       untouched=window.apartmentQA.surfaceTravel(id==='bed'?'sofa':'bed');
-      tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
+      await delay(80);cue=pose();tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
       await delay(360);
     });
     const remaining=window.apartmentQA.surfaceTravel(id), pitch=trunkPitch(cue);
@@ -161,13 +161,12 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     const m=seatMeasures(frames,id);
     assess('Align and keep both feet planted on the '+id+' transfer',m,
       m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.forwardHingeDeg>10 && snap().held);
-    const loaded=frames.filter(p=>p.time>cue.time && p.seatAmount===1);
     const firstLift=frames.find(p=>p.time>cue.time && p.seatAmount<1);
-    const lean=loaded.length?Math.max(...loaded.map(trunkPitch))-trunkPitch(cue):0;
-    const verticalDrift=loaded.length?Math.max(...loaded.map(p=>Math.abs(p.hips[1]-cue.hips[1]))):Infinity;
     const timing=firstLift?.riseMeasurement;
+    const lean=timing?.samples?timing.maxPitch-trunkPitch(cue):0;
+    const verticalDrift=timing?.samples?Math.max(Math.abs(timing.minHipY-cue.hips[1]),Math.abs(timing.maxHipY-cue.hips[1])):Infinity;
     const lead=timing?.lift!=null?timing.lift-timing.start:0;
-    assess('Lean forward before lifting off the '+id,{preLiftLeanDeg:round(lean),leadSeconds:round(lead),hipDriftMm:round(verticalDrift*1000)},
+    assess('Lean forward before lifting off the '+id,{preLiftLeanDeg:round(lean),supportedFrames:timing?.samples??0,leadSeconds:round(lead),hipDriftMm:round(verticalDrift*1000)},
       lean>9 && lead>=.20 && lead<.47 && verticalDrift<.006);
   }
   await walk(3.65,7.70);await walk(3.65,6.44);await walk(3.50,3.52);await walk(1.45,3.53);await walk(1.36,3.21);await seat('sofa');
