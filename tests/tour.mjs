@@ -27,7 +27,7 @@ globalThis.KeyboardEvent = class extends Event {
 };
 
 // Resolve just the runner's polling delays from the same clock as the game.
-const trace=variable?trackHandLengths(drawnScene.getObjectByName('Ari Kale')):null;
+const trace=variable&&scenario==='handling'?trackHandLengths(drawnScene.getObjectByName('Ari Kale')):null;
 const pending = [];
 const systemTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms) => pending.push({fn, due:performance.now()+ms});
@@ -53,7 +53,7 @@ if(fault){
   if(fault.startsWith('lost-')) assert.match(report.message,/graphics context was interrupted/i);
   if(fault==='missing-rig') assert.match(report.message,/missing-test.glb/);
 } else {
-  const count = {handling:33, apartment:22, tumbler:9, smoke:4, posture:18};
+  const count = {handling:33, apartment:26, tumbler:9, smoke:4, posture:18};
   assert.equal(report.checks.length,count[scenario]);
 }
 if(trace)console.log('Variable-cadence handling',JSON.stringify({...trace.verify(),...dipperClearance(drawnScene)}));

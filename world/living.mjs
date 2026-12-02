@@ -1,3 +1,4 @@
+import {fixtureControl} from './fixture-control.mjs';
 import {createSeatSupport, upholsteryGeometry} from './soft-seats.mjs';
 // Furniture dimensions use metres. Photos sampled from the supplied Hyderabad flat references.
 export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
@@ -225,9 +226,9 @@ export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
   c.fillStyle='#d1b58b';c.fillRect(0,372,768,60);c.fillStyle='#193e43';c.font='21px sans-serif';c.fillText('CULTURE     •     LOCAL MUSIC     •     HYDERABAD',39,411);
   const onTexture=new T.CanvasTexture(screenCanvas);onTexture.colorSpace=T.SRGBColorSpace;
   const onMaterial=new T.MeshBasicMaterial({map:onTexture,toneMapped:false});
-  box(consoleGroup,'Television power key',-.43,.606,.024,.022,.008,.008,steel,.002);
+  const powerKey=box(consoleGroup,'Television power key',-.43,.606,.024,.022,.008,.008,steel,.002);
   action({id:'television',kind:'toggle',label:on=>on?'Switch off TV':'Switch on TV',x:4.12,z:1.20,radius:.93,
-    approach:{x:4.18,z:1.20},target:{x:4.676,y:.606,z:1.20},onChange(on){glass.material=on?onMaterial:offMaterial;}});
+    approach:{x:4.18,z:1.20},control:fixtureControl(powerKey,[0,0,.004],'press',v=>powerKey.position.z=.024-v*.0025),momentary:true,onChange(on){glass.material=on?onMaterial:offMaterial;}});
   plant(consoleGroup,.697,.506,.018,.72,m.ceramic,true);
   cyl(consoleGroup,'Brass keepsake box',-.684,.544,.026,.064,.059,.077,brass);
   cyl(consoleGroup,'Keepsake lid',-.684,.588,.026,.066,.065,.012,brass);
@@ -318,8 +319,9 @@ export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
   shade.userData.dynamic=true;
   const lamp=new T.PointLight(0xffc387,1.55,3.3,2);lamp.position.set(.084,.854,-.066);stand.add(lamp);
   lamp.userData.dynamic=true;
+  const lampSwitch=box(stand,'Lamp stem switch',.084,.70,-.052,.016,.025,.015,m.black,.003);
   action({id:'bedside-lamp',kind:'toggle',label:on=>on?'Switch off bedside lamp':'Switch on bedside lamp',x:5.91,z:.92,radius:.85,initial:true,
-    approach:{x:5.98,z:1.01},target:{x:5.984,y:.72,z:.414},
+    approach:{x:5.98,z:1.01},control:fixtureControl(lampSwitch,[0,.005,.0075],'press',v=>lampSwitch.rotation.x=.16-.32*v,1),
     onChange(on){lamp.visible=on;shadeMat.emissiveIntensity=on?.30:0;}});
   plant(stand,-.13,.512,.045,.53,m.ceramic,true);
   solid('bedside-cabinet',5.90,.255,.48,.51,.51,.46);

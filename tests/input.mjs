@@ -231,22 +231,40 @@ tap('KeyE'); ticks(130);
 assert.equal(snap().held,false);
 console.log('PASS E floor pickup, hand gap '+(floorGrabDistance*100).toFixed(1)+' cm');
 walk(2.07,8.75);
-expectAction('kitchen-tap'); tap('KeyE');
-const lever = drawnScene.getObjectByName('Tap lever').getObjectByName('Handle tip');
-const faucet = lever.localToWorld(new T.Vector3(0,lever.geometry.parameters.height/2,0));
+expectAction('kitchen-tap');
+const leverPivot=drawnScene.getObjectByName('Tap lever'), restLeverAngle=leverPivot.rotation.x;
+tap('KeyE');
+let interrupted=false;
+for(let i=0;i<220;i++){
+  ticks(1);
+  const reach=window.apartmentQA.fixtureReach();
+  if(reach?.id==='kitchen-tap' && reach.stroke>0 && reach.stroke<1){
+    assert.ok(Math.abs(leverPivot.rotation.x-restLeverAngle)>.00001 && !snap().actions['kitchen-tap']);
+    press('KeyA',true);ticks(1);press('KeyA',false);ticks(35);
+    assert.ok(!snap().busy && !snap().actions['kitchen-tap'] && Math.abs(leverPivot.rotation.x-restLeverAngle)<1e-6);
+    interrupted=true;break;
+  }
+}
+assert.ok(interrupted,'Cancellation must restore the visible lever without starting the water');
+walk(2.07,8.75);expectAction('kitchen-tap');tap('KeyE');
+const lever = leverPivot.getObjectByName('Handle tip');
+const tipLocal=new T.Vector3(0,lever.geometry.parameters.height/2,0);
+const faucetSkin=drawnScene.getObjectByName('Ari Kale').getObjectByName('Skin');
 let handleGap = Infinity;
 for (let i = 0; i < 220; i++) {
   const wasOn = snap().actions['kitchen-tap']; ticks(1);
   if (!wasOn && snap().actions['kitchen-tap']) {
-    handleGap = grip().distanceTo(faucet);
-    if (process.env.CONTACT_TRACE) console.log('tap pose',palm.toArray(),faucet.toArray(),player());
+    const faucet=lever.localToWorld(tipLocal.clone());
+    const indexPad=faucetSkin.getVertexPosition(7180,new T.Vector3()).applyMatrix4(faucetSkin.matrixWorld);
+    handleGap=indexPad.distanceTo(faucet);
+    if (process.env.CONTACT_TRACE) console.log('tap pose',indexPad.toArray(),faucet.toArray(),player());
   }
 }
 assert.ok(snap().actions['kitchen-tap'],'E starts kitchen tap');
-assert.ok(handleGap < .065,'Grip-to-tap gap '+handleGap.toFixed(3)+' m');
+assert.ok(handleGap < .006,'Index pad-to-lever tip gap '+handleGap.toFixed(3)+' m');
 expectAction('kitchen-tap'); tap('KeyE'); ticks(150);
 assert.equal(snap().actions['kitchen-tap'],false);
-console.log('PASS E starts and stops tap, grip gap ' + (handleGap*100).toFixed(1) + ' cm');
+console.log('PASS E starts and stops tap, distal index-to-lever gap ' + (handleGap*100).toFixed(1) + ' cm');
 assert.deepEqual([...prompted].sort(), [...Object.keys(snap().actions), 'tumbler'].sort());
 console.log('PASS Every registered apartment action was selected through its normal proximity prompt');
 

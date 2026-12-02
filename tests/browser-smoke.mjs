@@ -55,7 +55,8 @@ async function runSmokeTest() {
 
   async function apartmentRoute(start, moved) {
     // The opening W walk gives the world-space forward vector for this camera.
-    const length = distance(start, moved), fx = (moved.x - start.x) / length, fz = (moved.z - start.z) / length;
+    const length = distance(start, moved);
+    let fx = (moved.x - start.x) / length, fz = (moved.z - start.z) / length;
     const heldKeys = new Set();
     function setKey(code, down) {
       if (heldKeys.has(code) === down) return;
@@ -139,8 +140,17 @@ async function runSmokeTest() {
     }
     async function roundTrip(id,x,z) {
       stage='Operate '+id+' in both directions'; update();
-      for(let i=0;i<2;i++){await walk(x,z);await toggle(id);}
-      passed(stage,{room:snap().room});
+      const contacts=[];
+      for(let i=0;i<2;i++){
+        await walk(x,z);await toggle(id);
+        if(id.endsWith('-door'))continue;
+        const contact=window.apartmentQA.fixtureContact();
+        expect(contact?.id===id && contact.on===snap().actions[id] && contact.hand==='right' &&
+          contact.changeGapMm<=6 && contact.maxDrivenGapMm<=6 && contact.changedTime>contact.contactTime,
+          'Missing pad contact before changing '+id);
+        contacts.push({on:contact.on,gapMm:+contact.changeGapMm.toFixed(2),strokeMs:Math.round(1000*(contact.changedTime-contact.contactTime))});
+      }
+      passed(stage,{room:snap().room,...(contacts.length?{contacts}:{})});
     }
     async function sitAndDrink(id) {
       stage='Sit, drink and stand at the '+id; update();
@@ -159,6 +169,24 @@ async function runSmokeTest() {
     await walk(1.46,3.53);await walk(3.50,3.52);
     await roundTrip('bed-door',4.39,3.35);
     await walk(5.80,3.35);await walk(5.90,1.92);await sitAndDrink('bed');
+    stage='Cancel a switch reach, then operate it with the cup in the other hand';update();
+    await walk(5.58,2.45);
+    const fanBefore=snap().actions['bed-fan'];
+    await interactWith('bed-fan');
+    await until(()=>{const reach=window.apartmentQA.fixtureReach();return reach?.time>.08 && !reach.applied},4500,'No cancellable switch approach');
+    key('KeyS',true);await delay(120);key('KeyS',false);
+    await until(()=>!snap().busy,2500,'Canceled switch stayed busy');
+    expect(snap().actions['bed-fan']===fanBefore && snap().held,'Canceled approach changed fan or cup');
+    passed('Cancel before touching the fan switch');
+    await walk(5.58,2.45);
+    // The same world-space target must also work with the shoulder camera hidden.
+    const viewHeading=window.apartmentQA.pose().yaw;
+    tap('KeyC');await toggle('bed-fan');tap('KeyC');
+    // First person adopts Ari's heading. Steering after leaving it uses that heading.
+    fx=Math.sin(viewHeading);fz=Math.cos(viewHeading);
+    const freeHand=window.apartmentQA.fixtureContact(),cupGrip=window.apartmentQA.tumblerContact();
+    expect(freeHand?.hand==='left' && freeHand.id==='bed-fan' && freeHand.changeGapMm<6 && snap().held && cupGrip.padErrorMm<1.5,'Lost independent free-hand or tumbler contact');
+    passed('Left index operates fan while right hand carries tumbler',{gapMm:+freeHand.changeGapMm.toFixed(2),cupPadErrorMm:cupGrip.padErrorMm});
     await walk(5.80,3.35);await walk(4.42,3.35);
     await roundTrip('bath-door',4.42,5.55);
     await walk(3.65,6.44);await walk(3.65,7.52);await walk(3.05,8.42);await walk(3.05,8.98);
@@ -171,9 +199,36 @@ async function runSmokeTest() {
     await roundTrip('kitchen-tap',2.07,8.75);
     await walk(3.65,8.20);await walk(3.65,6.43);await walk(4.42,5.55);await walk(5.75,5.55);
     await roundTrip('basin-tap',6.23,5.41);
-    await walk(7.45,5.58);await roundTrip('shower',8.37,5.51);
+    await walk(7.45,5.58);
+    async function crossShowerStep(x,z,label){
+      let sampling=true,splitFrames=0,deepest=0,peakBallSpeed=0,lastSample;
+      const startCenter=window.apartmentQA.estimatedBodyCenter()[1];
+      const observe=(async()=>{
+        while(sampling){
+          const feet=window.apartmentQA.soles(),time=window.apartmentQA.pose().time;
+          const heights=feet.map(f=>f[1].point[1]);
+          if(lastSample && time>lastSample.time){
+            peakBallSpeed=Math.max(peakBallSpeed,...heights.map((h,i)=>Math.abs(h-lastSample.heights[i])/(time-lastSample.time)));
+          }
+          lastSample={heights,time};
+          const floors=feet.map(patches=>patches.map(p=>p.floor));
+          // A foot may bridge the edge at heel strike or toe-off. Compare
+          // the same ball landmark on each foot, during actual contact on either.
+          if(Math.abs(floors[0][1]-floors[1][1])>.06 &&
+            feet.some(f=>f.some(p=>Math.abs(p.point[1]-p.floor)<.015)))splitFrames++;
+          deepest=Math.max(deepest,...feet.flat().map(({point,floor})=>floor-point[1]));
+          await delay(15);
+        }
+      })();
+      try{await walk(x,z);await delay(330);}finally{sampling=false;await observe;}
+      const centerDelta=window.apartmentQA.estimatedBodyCenter()[1]-startCenter;
+      expect(splitFrames>0 && deepest<.009 && (label==='Ascend'?centerDelta>.04:centerDelta<-.04),
+        label+' threshold: '+splitFrames+' split frames, penetration '+deepest+' m, estimated centre change '+centerDelta+' m');
+      passed(label+' the 8 cm shower threshold on independent feet',{splitFrames,peakBallVerticalSpeedMps:+peakBallSpeed.toFixed(3),maxPatchPenetrationMm:+(deepest*1000).toFixed(2),estimatedBodyCenterChangeMm:Math.round(centerDelta*1000)});
+    }
+    await crossShowerStep(8.37,5.51,'Ascend');await roundTrip('shower',8.37,5.51);
     expect(snap().player.grounded && snap().player.y>.06,'Shower step did not support Ari');
-    await walk(7.45,5.58);await walk(6.15,5.58);await walk(4.42,5.55);
+    await crossShowerStep(7.45,5.58,'Descend');await walk(6.15,5.58);await walk(4.42,5.55);
     await walk(4.42,3.35);await walk(5.80,3.35);
     await roundTrip('bed-fan',5.50,2.45);
     await roundTrip('bedside-lamp',5.93,1.23);

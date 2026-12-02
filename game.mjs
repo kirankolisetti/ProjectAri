@@ -25,7 +25,9 @@ let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35
 const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
 let riseMeasurement=null
-let lastCupContact=null
+let lastCupContact=null, lastFixtureContact=null
+const fixturePad=new T.Vector3()
+const floorAt=(x,z,approach=0)=>sim.supportHeightAt(x,z,sim.player.y+.16,approach)
 const cupPick={grasp:'tumbler',sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(),rotation:new T.Quaternion(),amount:0,closure:0}
 const cupUp=new T.Vector3(),cupFront=new T.Vector3(),cupSide=new T.Vector3(), cupBasis=new T.Matrix4()
 const cupLatchRotation=new T.Quaternion(),carryRotation=new T.Quaternion(),shoulderForCup=new T.Vector3()
@@ -55,9 +57,9 @@ function pause(){
 function restart(){
   if(!ari||state!=='paused')return
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
-  for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on,true)}
+  for(const a of actions){a.on=Boolean(a.initial);a.control?.pose(a.momentary?0:Number(a.on));a.onChange?.(a.on,true)}
   seat=null;gesture=null;task=null;seatAmount=0;standingUp=false;prepareRise=false;riseTime=0
-  sipTime=null;sipAmount=0;lastCupContact=null;riseMeasurement=null
+  sipTime=null;sipAmount=0;lastCupContact=null;lastFixtureContact=null;riseMeasurement=null
   for(const a of supports)a.support.reset();
   handling.reset();selectedAction=null;
   firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraOffset=0;cameraFresh=true
@@ -123,7 +125,7 @@ function padInput(dt){
 }
 function label(a){return typeof a.label==='function'?a.label(a.on):a.label}
 function targetOf(a){
-  return a.getTarget?.()||a.reachTarget||a.target||a.reach||{x:a.x,y:1.04,z:a.z}
+  return a.control?.point()||a.getTarget?.()||a.reachTarget||a.target||a.reach||{x:a.x,y:1.04,z:a.z}
 }
 function visibleFromPlayer(a){
   if(a.kind==='cup'||a.kind==='item')return roomAt(a.x,a.z).id===roomAt(sim.player.x,sim.player.z).id
@@ -158,17 +160,18 @@ function releaseAtSurface(a,dt){
   return false
 }
 function nearest(cycle=false){
-  if(handling.props.held){
-    const seatAction=actions.find(a=>a.kind==='seat'&&Math.hypot(a.x-sim.player.x,a.z-sim.player.z)<a.radius*.77&&visibleFromPlayer(a))
-    return seatAction&&handling.props.held.sockets.length===1?seatAction:handling.landing(sim.player)
+  const carried=handling.props.held, held=sim.tumbler.held
+  let preferred=held&&cupPlaces.find(canPlaceCup)
+  if(carried){
+    const landing=handling.landing(sim.player)
+    if(carried.sockets.length===2)return landing
+    preferred=actions.find(a=>a.kind==='seat'&&Math.hypot(a.x-sim.player.x,a.z-sim.player.z)<a.radius*.77&&visibleFromPlayer(a))||landing
   }
-  const held=sim.tumbler.held
-  const landing=held&&cupPlaces.find(canPlaceCup)
-  if(landing)return landing
   cupAction.x=sim.tumbler.x;cupAction.z=sim.tumbler.z
   const choices=[]
   for(const a of [...actions,cupAction,...handling.picks]){
-    if(held&&!a.gripSide&&a.kind!=='seat')continue
+    if(carried && !(a.gripSide||a.control))continue
+    if(held && !(a.gripSide||a.control||a.kind==='seat'))continue
     const p=sim.player,dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz)
     if(d>a.radius||!visibleFromPlayer(a))continue
     const front=d>.01?(dx*Math.sin(bodyYaw)+dz*Math.cos(bodyYaw))/d:1
@@ -176,6 +179,8 @@ function nearest(cycle=false){
     choices.push({a,cost})
   }
   choices.sort((a,b)=>a.cost-b.cost)
+  if(preferred)choices.unshift({a:preferred,cost:0})
+  else if(held)choices.push({a:dropCup,cost:1})
   if(cycle&&choices.length>1){
     const old=choices.findIndex(x=>x.a.id===(selectedAction??choices[0].a.id))
     selectedAction=choices[(old+1)%choices.length].a.id
@@ -244,7 +249,7 @@ function interact(){
 function beginContact(a,origin){
   if(a.kind==='seat'){seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0;return}
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
-  gesture={a,time:0,applied:false,leftHand:Boolean(a.gripSide&&sim.tumbler.held),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
+  gesture={a,time:0,applied:false,leftHand:Boolean((a.control||a.gripSide)&&(sim.tumbler.held||handling.props.held)),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
 }
 function move(dt,pad){
   const p=sim.player
@@ -254,7 +259,11 @@ function move(dt,pad){
   yaw+=dt*1.88*(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))
   if(manual)selectedAction=null
   if(manual&&task)task=null
-  if(manual&&gesture&&!gesture.applied)gesture=null
+  if(manual&&gesture&&!gesture.applied){
+    const a=gesture.a
+    a.control?.pose(a.momentary?0:Number(a.on))
+    gesture=null
+  }
   const cos=Math.cos(yaw),sin=Math.sin(yaw)
   let dx=x*cos+z*sin,dz=-x*sin+z*cos
   let run=keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run
@@ -272,6 +281,7 @@ function move(dt,pad){
   handling.props.sync()
   if(gesture?.a.kind==='item' && !gesture.applied)reach.copy(targetOf(gesture.a))
   turnVelocity=0
+  if(gesture?.a.control)reach.copy(gesture.a.control.point())
   if(gesture?.gripSide&&!gesture.releasedAt)reach.copy(gesture.a.getTarget(gesture.gripSide))
   if(seat)face(seat.seat.yaw,dt)
   else if(task?.retreat){const t=targetOf(task.a);face(Math.atan2(t.x-p.x,t.z-p.z),dt)}
@@ -280,7 +290,7 @@ function move(dt,pad){
   else if(firstPerson)face(yaw+Math.PI,dt)
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
   else if(manual&&handling.bulky)face(Math.atan2(dx,dz),dt)
-  let y=p.y,xx=p.x,zz=p.z,riseLoad=0
+  let y=damp(ari.root.position.y,ari.state.groundMid??p.y,12,dt),xx=p.x,zz=p.z,riseLoad=0
   if(seat){
     // Finish the pivot and its last footfall before moving weight onto furniture.
     if(Math.abs(angleDiff(bodyYaw,seat.seat.yaw))<.015)seatAlignedTime+=dt
@@ -307,6 +317,8 @@ function move(dt,pad){
       if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.04,.40)
     }else if(['cup','item','put'].includes(gesture.a.kind)){
       if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.09,.48)
+    }else if(gesture.a.control){
+      if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.04,.35)
     }else if(!gesture.gripSide)reachAmount*=1-T.MathUtils.smoothstep(t,.63,1.03)
   }
   if(sipTime!==null){
@@ -337,7 +349,7 @@ function move(dt,pad){
     const t=T.MathUtils.smoothstep(gesture.time-gesture.latchTime,0,.46)
     ari.root.getWorldQuaternion(carryRotation);carryRotation.slerpQuaternions(cupLatchRotation,carryRotation,t)
   }
-  ari.update(dt,{objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
+  ari.update(dt,{floorAt,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
   ari.getHandPosition(pHand)
@@ -346,7 +358,28 @@ function move(dt,pad){
     ari.getCupPose(cupCenter,cupRotation)
     sim.followHand(cupCenter,cupRotation)
   }
-  if(gesture && !['item','put'].includes(gesture.a.kind) && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || actingPalm.distanceTo(reach)<.035)){
+  if(gesture?.a.control && !gesture.applied){
+    const {a}=gesture
+    ari.getIndexPad(fixturePad,gesture.leftHand)
+    const gap=fixturePad.distanceTo(a.control.point())
+    if(gap<=.006 && reachAmount>.98){
+      if(gesture.contactAt==null){gesture.contactAt=clock;gesture.firstGap=gap;gesture.stroke=0;gesture.maxGap=0}
+      gesture.maxGap=Math.max(gesture.maxGap,gap)
+      gesture.stroke=Math.min(1,gesture.stroke+dt/(a.control.type==='press'?.10:.19))
+      const travel=T.MathUtils.smoothstep(gesture.stroke,0,1)
+      a.control.pose(a.momentary||!a.on?travel:1-travel)
+      // Check the moved contact patch as well. The last increment can only
+      // latch while the pad is still touching the visible switch or handle.
+      const endGap=fixturePad.distanceTo(a.control.point())
+      if(gesture.stroke===1 && endGap<=.006){
+        a.on=!a.on;a.onChange?.(a.on)
+        gesture.applied=true;gesture.latchTime=gesture.time
+        lastFixtureContact={id:a.id,on:a.on,hand:gesture.leftHand?'left':'right',contactTime:gesture.contactAt,
+          changedTime:clock,firstGapMm:gesture.firstGap*1000,changeGapMm:endGap*1000,maxDrivenGapMm:gesture.maxGap*1000}
+      }
+    }
+  }
+  if(gesture && !gesture.a.control && !['item','put'].includes(gesture.a.kind) && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || actingPalm.distanceTo(reach)<.035)){
     const a=gesture.a
     let applied=true
     if(a.kind==='cup'){
@@ -370,6 +403,14 @@ function move(dt,pad){
     gesture=null
   }else if(gesture?.gripSide && !gesture.applied && gesture.time>=1.3){
     ui.toast('Step closer to the door knob');gesture=null
+  }else if(gesture?.a.control){
+    const {a}=gesture
+    if(gesture.applied && gesture.time-gesture.latchTime>=.36){
+      if(a.momentary)a.control.pose(0)
+      gesture=null
+    }else if(!gesture.applied && gesture.time>=1.65){
+      a.control.pose(a.momentary?0:Number(a.on));gesture=null;ui.toast('Step closer to the control')
+    }
   }else if(gesture?.a.kind==='place'){
     if(gesture.applied && gesture.time-gesture.latchTime>=.42)gesture=null
     else if(!gesture.applied && gesture.time>=1.4){gesture=null;ui.toast('Step closer to the clear edge')}
@@ -525,6 +566,35 @@ async function boot(){
         blinkCycle.peak=Math.max(blinkCycle.peak,amount);
       }else if(amount<.025&&blinkCycle.closed>blinkCycle.reopened)blinkCycle.reopened=clock;
     };
+    // Thesis p. 21 mass shares with geometric segment midpoints. This
+    // body-only estimate is a pose diagnostic and excludes carried objects.
+    const massSegments=[['Head',null,.0694],['Hips','Neck',.4346]]
+    for(const side of ['Right','Left'])for(const [from,to,share] of [
+      ['Arm','ForeArm',.0271],['ForeArm','Hand',.0162],['Hand','HandMiddle3',.0061],
+      ['UpLeg','Leg',.1416],['Leg','Foot',.0433],['Foot','ToeBase',.0137]
+    ])massSegments.push([side+from,side+to,share])
+    const vertices=faceMesh.geometry.attributes.position
+    let crown=0
+    for(let i=1;i<vertices.count;i++)if(vertices.getY(i)>vertices.getY(crown))crown=i
+    const centre=new T.Vector3(),distal=new T.Vector3()
+    function estimatedBodyCenter(){
+      centre.set(0,0,0)
+      for(const [from,to,share] of massSegments){
+        joints.get(from).getWorldPosition(pos)
+        if(to)joints.get(to).getWorldPosition(distal)
+        else faceMesh.getVertexPosition(crown,distal).applyMatrix4(faceMesh.matrixWorld)
+        centre.addScaledVector(pos.lerp(distal,.5),share)
+      }
+      return centre.toArray()
+    }
+    // Bind-space plantar landmarks on the purchased skin. Measure its
+    // deformed vertices against the actual collider below each world point.
+    function soles(){
+      return [[13984,13618,14384],[15281,14912,15680]].map(indices=>indices.map(index=>{
+        faceMesh.getVertexPosition(index,pos).applyMatrix4(faceMesh.matrixWorld)
+        return {point:pos.toArray(),floor:floorAt(pos.x,pos.z)}
+      }))
+    }
     function heldPose(){
       const o=handling.props.held;if(!o)return null;
       const wrists=measureWristRings(faceMesh,wristSections);
@@ -539,7 +609,9 @@ async function boot(){
       return {id:o.id,arms,time:handling.useTime,position:centre.toArray(),aimDeg:T.MathUtils.radToDeg(tip.angleTo(target)),
         faceUp:new T.Vector3(0,1,0).applyQuaternion(q).y,bowl:bowl.toArray()};
     }
-    window.apartmentQA={heldPose,setDownGaps:id=>handling.props.entries.get(id)?.setDownGapsMm,blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
+    window.apartmentQA={soles,estimatedBodyCenter,fixtureContact:()=>lastFixtureContact,fixtureReach:()=>gesture?.a.control?{
+      id:gesture.a.id,time:gesture.time,pad:ari.getIndexPad(pos,gesture.leftHand).toArray(),target:gesture.a.control.point().toArray(),
+      stroke:gesture.stroke??0,applied:gesture.applied}:null,heldPose,setDownGaps:id=>handling.props.entries.get(id)?.setDownGapsMm,blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
       const body=handling.props.entries.get(id).body;
       const supported=sim.world.contacts.some(c=>(c.bi===body&&c.ni.y<-.3)||(c.bj===body&&c.ni.y>.3));
       return {supported,asleep:body.sleepState===2,speed:body.velocity.length(),height:body.position.y,position:body.position.toArray()};

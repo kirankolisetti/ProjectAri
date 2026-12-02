@@ -1,16 +1,18 @@
 // Bake the game's 5′8″ rig for inspection in a glTF viewer or a DCC application.
-// node tools/export_motion.mjs /path/to/Ari-5ft8-Motion.glb
+// node tools/export_motion.mjs /path/to/Ari-5ft8-Motion.glb [clip-audit.json]
 import {readFile, writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {registerHooks} from 'node:module';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 
 const source=new URL('../character/ari.glb',import.meta.url);
-const destination=process.argv[2];
+const [destination,reportFile]=process.argv.slice(2);
 if (!destination || resolve(destination)===fileURLToPath(source)) {
   throw Error('Supply a separate output GLB path for the animation edition.');
 }
+if(reportFile && [resolve(destination),fileURLToPath(source)].includes(resolve(reportFile)))throw Error('Choose a separate JSON report path.');
 const aliases=new Map([
   ['three',new URL('../vendor/three.module.js',import.meta.url).href],
   ['three/addons/loaders/GLTFLoader.js',new URL('../vendor/addons/GLTFLoader.js',import.meta.url).href]
@@ -71,12 +73,20 @@ const clips=[
     holding:true,sip:smooth(t,1.05,1.9)*(1-smooth(t,2.5,3.35))
   })}
 ];
-const validation=[];
+const validation=[],jointAudit={};
+const angleA=new T.Quaternion(),angleB=new T.Quaternion();
+function rotationDistance(track,index,other) {
+  angleA.fromArray(track,index).normalize();angleB.fromArray(track,other).normalize();
+  return T.MathUtils.radToDeg(angleA.angleTo(angleB));
+}
 for(const clip of clips) {
   const ari=await createAri(),skin=ari.root.getObjectByName('Skin');
   const nodeId=o=>loaded.parser.associations.get(o).nodes;
-  for(let i=0;i<45;i++)ari.update(1/60,{});
+  // A carry clip begins with an established grip, just as it does after the
+  // gameplay pickup has latched. Seated and walking clips begin standing.
+  for(let i=0;i<60;i++)ari.update(1/60,clip.options(0));
   const tracks=[];
+  const samples=[];
   for(const bone of skin.skeleton.bones) {
     const node=nodeId(bone);
     tracks.push({node,path:'rotation',read:()=>bone.quaternion.toArray(),
@@ -103,23 +113,32 @@ for(const clip of clips) {
       }
       track.values.push(...v);
     }
-    if([0,Math.floor(frames*.36),Math.floor(frames*.70),frames].includes(frame)) {
-      ari.root.updateMatrixWorld(true);
-      validation.push({clip:clip.name,time:frame/30,
-        points:['Head','RightHand','RightHandThumb3','RightHandIndex3','LeftFoot'].map(end=>skin.skeleton.bones.find(b=>b.name.endsWith(end))
-          .getWorldPosition(new T.Vector3()))});
-    }
+    ari.root.updateMatrixWorld(true);
+    samples.push({time:frame/30, joints:skin.skeleton.bones.map(bone=>({
+      position:bone.getWorldPosition(new T.Vector3()), rotation:bone.getWorldQuaternion(new T.Quaternion())
+    })), weights:skin.morphTargetInfluences.slice()});
   }
   const input=accessor(times,'SCALAR',1,true);
   const anim={name:clip.name,samplers:[],channels:[]};
   for(const {node,path,rest,values} of tracks) {
-    if(values.every((v,i)=>Math.abs(v-rest[i%rest.length])<1e-7)) continue;
+    const stored=values.some((v,i)=>Math.abs(v-rest[i%rest.length])>=1e-7);
+    if(reportFile && path==='rotation'){
+      const joint=model.nodes[node].name.replace(/^mixamorig:?/,'');
+      let excursion=0,increment=0;
+      for(let i=4;i<values.length;i+=4){
+        excursion=Math.max(excursion,rotationDistance(values,i,0));
+        increment=Math.max(increment,rotationDistance(values,i,i-4));
+      }
+      (jointAudit[joint]??=[]).push(stored?[+excursion.toFixed(2),+increment.toFixed(2)]:null);
+    }
+    if(!stored)continue;
     const type={rotation:'VEC4',translation:'VEC3',weights:'SCALAR'}[path];
     const output=accessor(values,type,path==='weights'?1:rest.length);
     anim.channels.push({sampler:anim.samplers.length,target:{node,path}});
     anim.samplers.push({input,output,interpolation:'LINEAR'});
   }
   model.animations.push(anim);
+  validation.push(samples);
 }
 model.buffers[0].byteLength=bytes;
 const json=Buffer.from(JSON.stringify(model)),length=(json.length+3)&~3;
@@ -129,18 +148,31 @@ header.writeUInt32LE(length,12);header.write('JSON',16);
 binHeader.writeUInt32LE(bytes);binHeader.write('BIN\0',4);
 const result=Buffer.concat([header,json,padding,binHeader,...parts]);
 const replay=await new GLTFLoader().parseAsync(result.buffer.slice(result.byteOffset,result.byteOffset+result.byteLength),'');
-for(const clip of replay.animations) {
+let checkedFrames=0,maxMm=0,maxDegrees=0;
+for(const [index,clip] of replay.animations.entries()) {
   const mixer=new T.AnimationMixer(replay.scene),act=mixer.clipAction(clip);
   act.setLoop(T.LoopOnce,1);act.clampWhenFinished=true;act.play();
   const skin=replay.scene.getObjectByName('Skin');
-  for(const sample of validation.filter(v=>v.clip===clip.name)) {
+  const position=new T.Vector3(),rotation=new T.Quaternion();
+  for(const sample of validation[index]) {
     mixer.setTime(sample.time);replay.scene.updateMatrixWorld(true);
-    for(const [i,end] of ['Head','RightHand','RightHandThumb3','RightHandIndex3','LeftFoot'].entries()) {
-      const pos=skin.skeleton.bones.find(b=>b.name.endsWith(end)).getWorldPosition(new T.Vector3());
-      assert.ok(pos.distanceTo(sample.points[i])<.0001,clip.name+' '+end+' differs from game pose');
+    for(const [i,bone] of skin.skeleton.bones.entries()){
+      const joint=sample.joints[i], mm=1000*bone.getWorldPosition(position).distanceTo(joint.position);
+      const deg=T.MathUtils.radToDeg(bone.getWorldQuaternion(rotation).normalize().angleTo(joint.rotation.normalize()));
+      maxMm=Math.max(maxMm,mm);maxDegrees=Math.max(maxDegrees,deg);
+      assert.ok(mm<.1 && deg<.05,clip.name+' '+bone.name+' at '+sample.time+' s: '+mm+' mm, '+deg+' degrees');
     }
+    assert.ok(sample.weights.every((v,i)=>Math.abs(v-skin.morphTargetInfluences[i])<.0001),clip.name+' facial weights');
+    checkedFrames++;
   }
   mixer.stopAllAction();mixer.uncacheRoot(replay.scene);
 }
 await writeFile(destination,result);
-console.log('Wrote and replayed '+clips.length+' clips:',destination);
+if(reportFile){
+  const audit={sourceSha256:createHash('sha256').update(file).digest('hex'),sampleHz:30,
+    clips:clips.map(c=>({name:c.name,seconds:c.duration})),
+    values:['maximum local rotation from first frame (degrees)','largest consecutive-frame change (degrees)'],
+    missingTrack:null,checkedFrames,maxReplayPositionErrorMm:maxMm,maxReplayRotationErrorDeg:maxDegrees,joints:jointAudit};
+  await writeFile(reportFile,JSON.stringify(audit,null,2)+'\n');
+}
+console.log(JSON.stringify({clips:clips.length,checkedFrames,jointsPerFrame:52,maxMm,maxDegrees,destination}));

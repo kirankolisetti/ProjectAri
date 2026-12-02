@@ -13,6 +13,7 @@ function run(script, args=[], env={}) {
 run('tests/physics.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
+run('tests/biomechanics.mjs');
 for(const hz of ['30','60','120']) {
   run('tests/input.mjs',[],{DOOR_TEST_HZ:hz});
   run('tests/tour.mjs',['apartment',hz]);
@@ -20,6 +21,7 @@ for(const hz of ['30','60','120']) {
   run('tests/tour.mjs',['handling',hz]);
 }
 run('tests/tour.mjs',['handling','variable']);
+run('tests/tour.mjs',['apartment','variable']);
 for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){
   run('tests/tour.mjs',[scenario]);
 }
