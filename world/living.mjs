@@ -157,7 +157,7 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   shadow(root,.60,2.42,1.2,2.65,.009,.28);
   solid('sofa',.565,.42,2.42,.90,.84,2.42);
   action({id:'sofa',kind:'seat',label:'Sit on sofa',x:1.27,z:2.69,radius:.82,
-    seatHeight:.48,seat:{x:.80,z:2.69,yaw:Math.PI/2},approach:{x:1.36,z:2.69}});
+    seatHeight:.48,seat:{x:.90,z:2.69,yaw:Math.PI/2},approach:{x:1.36,z:2.69}});
 
   const coffee=local(root,'Sheesham coffee table',1.98,2.41,Math.PI/2);
   box(coffee,'Varnished top',0,.404,0,1.17,.044,.563,walnut,.009);
@@ -283,7 +283,7 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   shadow(root,7.03,1.21,1.89,2.30,.009,.25);
   solid('bed',7.03,.282,1.21,1.60,.564,2.05);
   action({id:'bed',kind:'seat',label:'Sit on bed',x:6.03,z:1.88,radius:.86,
-    seatHeight:.56,seat:{x:6.34,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
+    seatHeight:.56,seat:{x:6.25,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
 
   const stand=local(root,'Bedside cabinet',5.90,.48);
   legs(stand,0,.42,.37,.08,walnut,.035);

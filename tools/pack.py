@@ -28,7 +28,10 @@ def files():
     for folder in ['assets', 'world', 'character', 'vendor']:
         runtime.extend(path for path in (ROOT/folder).rglob('*')
                        if path.is_file() and path.suffix.lower() in TEXT | MEDIA)
-    return {path.relative_to(ROOT).as_posix(): path for path in sorted(runtime)}
+    # The portrait-turn sheet is a build input. The game loads its baked
+    # materials directly from the rig.
+    return {path.relative_to(ROOT).as_posix(): path for path in sorted(runtime)
+            if path != ROOT/'assets/ari-portrait-turn.jpg'}
 
 def inline_module(file, source, aliases, runtime):
     def mapped_import(match):

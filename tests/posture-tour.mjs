@@ -176,10 +176,13 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   tap('KeyE');await until(()=>!snap().seat && idle(),4000,'Could not stand in first person');await delay(250);
   const standingPose=pose(), standingEye=snap().camera[1];
   const eyeRise=standingEye-eyeAtRest, neckRise=standingPose.neck[1]-seatedPose.neck[1];
+  // The rise off a fixed-height bed depends on Ari's stature. Compare the
+  // camera with independently skinned eye, neck and pelvis landmarks.
+  const hipRise=standingPose.hips[1]-seatedPose.hips[1];
   const eyeError=Math.max(Math.abs(eyeAtRest-seatedPose.eyes[1]),Math.abs(standingEye-standingPose.eyes[1]));
   assess('First-person eye height follows the body on standing',
-    {eyeRiseCm:round(100*eyeRise),neckRiseCm:round(100*neckRise),cameraToFittedEyeHeightMm:round(1000*eyeError)},
-    eyeRise>.18 && Math.abs(eyeRise-neckRise)<.035 && eyeError<.001);
+    {eyeRiseCm:round(100*eyeRise),neckRiseCm:round(100*neckRise),hipRiseCm:round(100*hipRise),cameraToFittedEyeHeightMm:round(1000*eyeError)},
+    hipRise>.12 && Math.abs(eyeRise-hipRise)<.025 && Math.abs(eyeRise-neckRise)<.035 && eyeError<.001);
   tap('KeyC');
   stage('Observe a complete idle blink after standing');
   const closed=await until(()=>pose().blink>.93 && pose(),6000,'Eyelids did not close');

@@ -143,36 +143,57 @@ async function verifyBraking(createAri, THREE) {
   }
 }
 
-function verifyNeckline(ari, THREE) {
-  const mesh=ari.root.getObjectByName('Ari neck and collar');
-  assert.equal(mesh.skeleton,ari.root.getObjectByName('Skin').skeleton);
-  const {skinIndex,skinWeight,position}=mesh.geometry.attributes;
-  const indices=mesh.geometry.index, points=[];
-  for(let i=0;i<position.count;i++){
-    let total=0;
-    for(let k=0;k<4;k++){
-      const joint=skinIndex.getComponent(i,k), w=skinWeight.getComponent(i,k);
-      assert.ok(joint>=0 && joint<52 && w>=0 && Number.isFinite(w));
-      total+=w;
-    }
-    assert.ok(Math.abs(total-1)<1e-5,'Neckline weights must sum to one');
-    points.push(new THREE.Vector3());
+function verifyAnatomy(ari, THREE) {
+  const mesh = ari.root.getObjectByName('Skin');
+  const {position} = mesh.geometry.attributes;
+  const {scalp, neckRange, stature} = mesh.userData.anatomy;
+  const points = Array.from({length:position.count}, () => new THREE.Vector3());
+  const edges = new Map(), seams = new Map(), neighbors = new Map(), index = mesh.geometry.index;
+  const key = id => [position.getX(id),position.getY(id),position.getZ(id)]
+    .map(m => Math.round(m*1000000)).join(',');
+  const keys = points.map((_,i)=>key(i));
+  const nearNeck = i => position.getY(i)>neckRange[0] && position.getY(i)<neckRange[1];
+  for (let i=0;i<position.count;i++) {
+    if (!nearNeck(i)) continue;
+    const group=seams.get(keys[i]) || [];
+    group.push(i); seams.set(keys[i],group);
   }
+  for (let t=0;t<index.count;t+=3) {
+    for (let k=0;k<3;k++) {
+      const a=index.getX(t+k), b=index.getX(t+(k+1)%3);
+      if (!neighbors.has(keys[a])) neighbors.set(keys[a],new Set());
+      neighbors.get(keys[a]).add(keys[b]);
+      const edge=[keys[a],keys[b]].sort().join('|');
+      edges.set(edge,(edges.get(edge)||0)+1);
+    }
+  }
+  assert.equal(new Set(index.array).size,position.count,'Skin contains unused vertices');
+  assert.ok(seams.size>100,'Missing neck surface');
+  assert.ok([...edges.values()].every(n=>n===2),'Open or overlapping anatomical edge');
+  const reached=new Set([keys[scalp]]), queue=[keys[scalp]];
+  for (let i=0;i<queue.length;i++) for (const next of neighbors.get(queue[i])) {
+    if (!reached.has(next)) { reached.add(next); queue.push(next); }
+  }
+  assert.equal(reached.size,neighbors.size,'Anatomical surfaces disconnected from the scalp');
+  let neutralHeight;
   for(const pose of [{},{seated:1,seatHeight:.48,riseLoad:1,plantForSeat:true},
           {reach:1,reachTarget:new THREE.Vector3(.23,.08,.35)}]){
     for(let i=0;i<90;i++)ari.update(1/60,pose);
     ari.root.updateMatrixWorld(true);
     for(let i=0;i<points.length;i++)mesh.getVertexPosition(i,points[i]).applyMatrix4(mesh.matrixWorld);
-    for(let i=0;i<indices.count;i+=3){
-      const a=points[indices.getX(i)],b=points[indices.getX(i+1)],c=points[indices.getX(i+2)];
-      assert.ok(Math.max(a.distanceTo(b),a.distanceTo(c),b.distanceTo(c))<.105,'Neckline opened under load');
+    for(const ids of seams.values()) for(const id of ids)
+      assert.ok(points[id].distanceTo(points[ids[0]])<.00005,'UV seam separated under load');
+    if (!pose.seated && !pose.reach) {
+      neutralHeight=points[scalp].y-points.reduce((lowest,p)=>Math.min(lowest,p.y),Infinity);
+      assert.ok(Math.abs(neutralHeight-1.7272)<.003,'Neutral sole-to-scalp height '+neutralHeight);
+      assert.ok(Math.abs(stature-1.7272)<1e-6);
     }
   }
-  console.log('Neckline skinning verified at rest, during the seat transfer and during a floor reach.');
+  console.log('Neutral sole to scalp: '+(neutralHeight*100).toFixed(2)+' cm. Continuous closed skin and animated neck seams verified.');
 }
 
 function verifySip(ari, THREE) {
-  const face = ari.root.getObjectByName('AriFeatures');
+  const face = ari.root.getObjectByName('Skin');
   const bones = ari.root.getObjectByName('Skin').skeleton.bones;
   const shoulder = bones.find(bone => bone.name.endsWith('RightArm'));
   const elbow = bones.find(bone => bone.name.endsWith('RightForeArm'));
@@ -195,7 +216,7 @@ function verifySip(ari, THREE) {
       assert.ok(shoulderPoint.y-elbowPoint.y>.055,'Drinking elbow rose to shoulder height');
       if (t>=1 && t<=2) {
         // Measure the actual skinned lower lip in the cup's local frame.
-        face.getVertexPosition(1442,lip).applyMatrix4(face.matrixWorld);
+        face.getVertexPosition(face.userData.anatomy.lowerLip,lip).applyMatrix4(face.matrixWorld);
         lip.sub(center).applyQuaternion(tilt.invert());
         const gap = Math.hypot(lip.y-.059,Math.hypot(lip.x,lip.z)-.038);
         maxGap = Math.max(maxGap,gap);
@@ -234,7 +255,7 @@ async function verify() {
     assert.deepEqual(runtime.geometry.attributes.position.array, mesh.geometry.attributes.position.array,
       mesh.name+' changed authored bind positions at load time');
   });
-  verifyNeckline(player,THREE);
+  verifyAnatomy(player,THREE);
   for (const fps of [30,60,120]) {
     const distances=[];
     for (const [angle,rate] of [[Math.PI/2,1.88],[-Math.PI,-1.88],[Math.PI,5.5]]) {

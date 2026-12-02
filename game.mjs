@@ -430,7 +430,7 @@ async function boot(){
     const joints=new Map(ari.root.getObjectByName('Skin').skeleton.bones.map(b=>[b.name.replace(/^mixamorig:?/,''),b]))
     const pos=new T.Vector3()
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
-    const faceMesh=ari.root.getObjectByName('AriHead')
+    const faceMesh=ari.root.getObjectByName('Skin')
     window.apartmentQA={pose:()=>({
       time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
       blink:faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink],

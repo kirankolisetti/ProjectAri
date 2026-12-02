@@ -3,7 +3,7 @@ import { Body, Box, Cylinder, Plane, SAPBroadphase, Vec3, World } from './vendor
 const DT = 1 / 120;
 const GRAVITY = 9.81;
 const RADIUS = 0.225;
-const HEIGHT = 1.74;
+const HEIGHT = 68 * .0254; // Barefoot stature in metres.
 const STEP_UP = 0.16;
 const EPSILON = 0.00001;
 const CUP_RADIUS = 0.038;

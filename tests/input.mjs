@@ -39,6 +39,23 @@ function grip(left=false) {
   return palm.lerp(finger,.72);
 }
 
+// Measure trouser contact over the finite cushion top. A thigh overhanging
+// the mattress edge is free to descend toward the floor.
+function checkSeatContact(height, front) {
+  const actor=drawnScene.getObjectByName('Ari Kale');
+  const cloth=actor.getObjectByName('Cotton_Trousers');
+  const p=new T.Vector3();
+  actor.updateMatrixWorld(true);
+  let contact=Infinity;
+  for(let i=0;i<cloth.geometry.attributes.position.count;i++){
+    cloth.getVertexPosition(i,p).applyMatrix4(cloth.matrixWorld);
+    actor.worldToLocal(p);
+    if(Math.abs(p.x)<.13 && p.z>-.21 && p.z<front) contact=Math.min(contact,p.y);
+  }
+  assert.ok(Math.abs(contact-height)<.016,'Seat at '+height+' m, measured rear trouser contact '+contact);
+  console.log('PASS seated trouser contact at '+height+' m: '+((contact-height)*1000).toFixed(1)+' mm');
+}
+
 function assertDoorPose(name, open) {
   const leaf = drawnScene.getObjectByName(name + ' hinged leaf');
   assert.ok(leaf, name + ' 3D leaf missing');
@@ -142,6 +159,7 @@ walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
 expectAction('sofa'); tap('KeyE'); ticks(135);
 assert.equal(snap().seat, 'sofa'); assert.equal(snap().seatAmount, 1);
 assert.equal(ui('prompt-text'), 'Stand up');
+checkSeatContact(.48,.02);
 tap('KeyE'); ticks(95); assert.equal(snap().seat, undefined);
 console.log('PASS E auto-approach to sofa, full seated pose, E stand');
 
@@ -165,6 +183,7 @@ walk(5.68,3.35); assert.equal(snap().room,'bedroom');
 walk(5.50,2.45); useToggle('bed-fan',false);
 walk(5.90,1.92); expectAction('bed'); tap('KeyE'); ticks(135);
 assert.equal(snap().seat,'bed'); assert.equal(snap().seatAmount,1);
+checkSeatContact(.56,-.022);
 tap('KeyE'); ticks(95); assert.equal(snap().seat,undefined);
 walk(5.93,1.23); useToggle('bedside-lamp',false);
 console.log('PASS E toggles bedroom fan/lamp, sits on bed and stands');
@@ -259,14 +278,14 @@ console.log('PASS Synthetic standard gamepad left stick/dead zone, A interaction
 
 // Exercise the held object through the production inputs and scene, including
 // the fitted character's lower lip and the world-space rim of the steel cup.
-const face = drawnScene.getObjectByName('AriFeatures');
+const face = drawnScene.getObjectByName('Skin');
 const lowerLip = new T.Vector3(), axis = new T.Vector3(), toLip = new T.Vector3();
 const cupHz = doorHz;
 function rimToLip() {
   face.updateWorldMatrix(true, false);
   // In the browser the renderer updates the SkinnedMesh inverse bind matrix.
   face.updateMatrixWorld(true);
-  face.getVertexPosition(1442, lowerLip).applyMatrix4(face.matrixWorld);
+  face.getVertexPosition(face.userData.anatomy.lowerLip, lowerLip).applyMatrix4(face.matrixWorld);
   axis.set(0,1,0).applyQuaternion(cupVisual.quaternion);
   toLip.copy(lowerLip).sub(cupVisual.position).addScaledVector(axis, -.059);
   const planeDistance = toLip.dot(axis);
