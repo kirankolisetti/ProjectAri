@@ -6,7 +6,7 @@ A reference study of Zizzy’s 2 minute 46 second upload, *Inside Jason’s Hous
 
 | Moment | What is visible | What it means for Ari |
 | --- | --- | --- |
-| [0:25–0:31 · Deck to interior](https://www.youtube.com/watch?v=79pcdD3XGl4&t=25s) | The glass doorway is readable beside Jason’s shoulder on the deck. Inside, he occupies the left of the picture while the dining furniture, opening by the counter and kitchen remain visible ahead. | When Ari threads the gap beside his dining table, keep his shoulders and the gap in view together. A wall behind the camera should bring the view closer without an abrupt change of viewpoint. |
+| [0:25–0:31 · Deck to interior](https://www.youtube.com/watch?v=79pcdD3XGl4&t=25s) | Jason faces the closed glass panel at 0:26. It is partway open at 0:27, and at 0:28 a Close prompt sits beside the displaced handle. Inside, he occupies the left of the picture while the dining furniture and passage by the kitchen remain visible ahead. | Keep Ari, the opening and the action target readable at the same time. The door control should follow the moving handle. A wall behind the camera should bring the view closer without an abrupt change of viewpoint. |
 | [0:39–0:46 · Bedside and floor stash](https://www.youtube.com/watch?v=79pcdD3XGl4&t=39s) | Rest appears over the mattress and Stash lower in the same view. At 0:42 Jason has turned away from the bed. At 0:45 his hips are down, one knee is raised and his torso leans toward the floor. At 0:46 the open compartment fills the view, with part of his shoulder, arm and shoe still visible. | The same patch of floor serves two intentions. Ari needs to look toward the chosen object, take his last step and lower his weight to an appropriate height. The camera should let the player follow that change. The frames do not resolve an exact hand-to-floorboard contact distance. |
 | [0:51–0:59 · Operating the stash](https://www.youtube.com/watch?v=79pcdD3XGl4&t=51s) | The open compartment stays in the room. Amount, Withdraw and Back are available while Jason stays low. By 0:59 the floor is closed again with his hands and shoe still in view. | Starting an action, using an object and leaving it are separate player decisions. A corresponding apartment action could let Ari deliberately set the steel tumbler on a counter, release it after contact and recover from the reach. |
 | [1:05–1:14 · Resting and using the phone](https://www.youtube.com/watch?v=79pcdD3XGl4&t=65s) | Jason rests against the pillows with one knee raised and the other leg extended. His eyes are directed down at the handset. Phone, Sleep and Get Up are available from that pose. The closer phone view still shows his hand around the device and the bedroom behind it. | For Ari, sitting on the edge of the mattress and reclining against the pillows deserve different support points. Looking at or using an object should work from the settled pose. The phone itself is unnecessary to test the principle. |
@@ -27,6 +27,10 @@ The new regression check follows one fixed point of the actual skin beneath each
 | 0.40 m/s | 14.38 cm | 0.21 cm |
 | 0.60 m/s | 6.56 cm | 0.32 cm |
 | 1.40 m/s | 0.48 cm | 0.48 cm |
+
+![Original and revised Ari walking side by side at 0.40 m/s over a fixed 20 cm grid](slow-walk-comparison.gif)
+
+The three-second comparison uses the same rig, speed, camera and floor grid in both panels. The orange marker stays at the initial midstance location and the green dot follows that same skin vertex. This CPU rendering isolates the motion. The apartment’s WebGL materials and lighting are outside the comparison.
 
 The physics, furnished apartment, gameplay input and character suites all passed after the change. The normal apartment route covered all four rooms, 59 colliders and 11 furniture and fixture actions. The input suite used a simulated controller.
 
