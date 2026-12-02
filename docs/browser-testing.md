@@ -6,6 +6,8 @@ The test waits for the apartment to render, checks for a positive draw-call coun
 
 Open `qa.html?scenario=tumbler` or choose **Run tumbler test** in the hosted or offline test page to extend those four checks. The runner walks Ari around the dining chairs using WASD, picks up the steel tumbler with E, carries it away from the table, drinks with F, walks back, sets the cup down with E, and picks it up again. It reports the cup’s rise and return error in metres, then checks that the cup stays at tabletop height after release. Leave the movement and camera controls idle during the run.
 
+Choose **Run full apartment tour** or open `qa.html?scenario=apartment` to run 21 checks. Ari carries the cup to both seats, drinks on each, uses the doors, puts the cup on the kitchen counter, operates the taps, shower, fans, lamp and television, and walks back to his starting point. The tour also checks that Ari stays visible in third person during each sip. The game returns to the pause menu after completion. [Local test results and gameplay captures](apartment-acceptance.md)
+
 The on-page **Test result** contains JSON. Automation can read the same data from `#qa-result` or `window.projectAriSmoke`. Wait for `document.documentElement.dataset.qaStatus` to become `passed`, `failed` or `blocked`. A blocked result needs attention and counts as an unsuccessful run. The report includes the step and reason.
 
 An existing Playwright test can use the following with a browser context already signed in to the private Site. Supply the deployed origin through `PROJECTARI_BASE_URL`.
@@ -20,5 +22,7 @@ expect(report.status, JSON.stringify(report, null, 2)).toBe('passed');
 ```
 
 For the tumbler route, use `/qa.html?scenario=tumbler` and allow a 240-second automation timeout. Each waypoint has an eight-second deadline. The result names the failed interaction or the waypoint Ari could not reach.
+
+Allow a 360-second driver timeout for the full apartment route. Its waypoints use the same eight-second deadline as the tumbler route.
 
 For longer custom routes, load the normal play page with `?qa=1`. That enables the read-only `window.apartmentQA.snapshot()` hook while leaving movement and interaction under the test driver's control.

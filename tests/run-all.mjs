@@ -1,0 +1,23 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../',import.meta.url));
+function run(script, args=[], env={}) {
+  const result = spawnSync(process.execPath,[script,...args],{
+    cwd:root, env:{...process.env,...env}, stdio:'inherit'
+  });
+  if(result.error) throw result.error;
+  if(result.status!==0) process.exit(result.status??1);
+}
+
+run('tests/physics.mjs');
+run('tests/apartment.mjs');
+run('character/verify.cjs');
+for(const hz of ['30','60','120']) {
+  run('tests/input.mjs',[],{DOOR_TEST_HZ:hz});
+  run('tests/tour.mjs',['apartment',hz]);
+}
+for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){
+  run('tests/tour.mjs',[scenario]);
+}
+console.log('All local apartment suites passed, including four expected startup failures.');

@@ -5,8 +5,9 @@ async function runSmokeTest() {
   const status = document.getElementById('qa-status');
   const details = document.getElementById('qa-result');
   const started = performance.now();
-  const testTumbler = new URLSearchParams(location.search).get('scenario') === 'tumbler';
-  const result = {suite: testTumbler ? 'apartment-tumbler-v1' : 'apartment-smoke-v1', status: 'running', checks: []};
+  const scenario = new URLSearchParams(location.search).get('scenario');
+  const suite = scenario === 'apartment' ? 'apartment-tour-v1' : scenario === 'tumbler' ? 'apartment-tumbler-v1' : 'apartment-smoke-v1';
+  const result = {suite, status: 'running', checks: []};
   window.projectAriSmoke = result;
   let stage = 'Load the apartment';
   let failure;
@@ -49,7 +50,7 @@ async function runSmokeTest() {
   function tap(code) { key(code, true); key(code, false); }
   function escape() { tap('Escape'); }
 
-  async function tumblerRoute(start, moved) {
+  async function apartmentRoute(start, moved) {
     // The opening W walk gives the world-space forward vector for this camera.
     const length = distance(start, moved), fx = (moved.x - start.x) / length, fz = (moved.z - start.z) / length;
     const heldKeys = new Set();
@@ -95,6 +96,7 @@ async function runSmokeTest() {
       5000, 'F did not raise the held tumbler for a drink.');
     await until(() => !snap().sipping && carrying(), 5000, 'The drinking animation did not recover.');
     const recovered = snap().tumblerHeight;
+    if(scenario==='apartment')expect(peak.ariVisible,'Third-person camera hid Ari during the standing sip.');
     expect(peak.tumblerHeight - carry > .32 && Math.abs(recovered - carry) < .07,
       'The cup must rise at least 0.32 m and return within 0.07 m of its carry height.');
     passed('Drink with F and return the cup to carry', {riseM: metres(peak.tumblerHeight - carry), returnErrorM: metres(Math.abs(recovered - carry))});
@@ -114,6 +116,60 @@ async function runSmokeTest() {
     await interactWith('tumbler');
     await until(carrying, 5000, 'E could not pick up the placed tumbler.');
     passed('Pick up the tumbler again');
+    if (scenario !== 'apartment') return;
+
+    async function toggle(id) {
+      const previous=snap().actions[id];
+      await interactWith(id);
+      await until(()=>snap().actions[id]!==previous && !snap().busy,8000,'Could not finish operating '+id);
+    }
+    async function roundTrip(id,x,z) {
+      stage='Operate '+id+' in both directions'; update();
+      for(let i=0;i<2;i++){await walk(x,z);await toggle(id);}
+      passed(stage,{room:snap().room});
+    }
+    async function sitAndDrink(id) {
+      stage='Sit, drink and stand at the '+id; update();
+      await interactWith(id);
+      await until(()=>snap().seat===id && snap().seatAmount===1 && carrying(),6000,'Seat approach failed');
+      tap('KeyF');
+      await until(()=>snap().sip>.95,4000,'Seated drink did not reach the peak');
+      expect(snap().ariVisible,'Third-person camera hid Ari while drinking on the '+id);
+      await until(()=>!snap().sipping,4000,'Seated sip did not finish');
+      tap('KeyE');
+      await until(()=>!snap().seat && !snap().busy && carrying(),5000,'Standing up lost the cup');
+      passed(stage,{room:snap().room});
+    }
+    await walk(2.70,4.43);await walk(2.65,3.49);await walk(1.45,3.53);await walk(1.36,3.21);
+    await sitAndDrink('sofa');
+    await walk(1.46,3.53);await walk(3.50,3.52);
+    await roundTrip('bed-door',4.39,3.35);
+    await walk(5.80,3.35);await walk(5.90,1.92);await sitAndDrink('bed');
+    await walk(5.80,3.35);await walk(4.42,3.35);
+    await roundTrip('bath-door',4.42,5.55);
+    await walk(3.65,6.44);await walk(3.65,7.52);await walk(3.05,8.42);await walk(3.05,8.98);
+    stage='Place the cup on the kitchen counter';update();
+    await interactWith('place-kitchen');
+    await until(()=>!snap().held && !snap().busy,6500,'Kitchen placement failed');
+    expect(Math.abs(snap().tumblerHeight-.959)<.018,'Cup missed the clear granite');
+    passed(stage,{cupCenterM:metres(snap().tumblerHeight)});
+    await walk(2.07,8.75);
+    await roundTrip('kitchen-tap',2.07,8.75);
+    await walk(3.65,8.20);await walk(3.65,6.43);await walk(4.42,5.55);await walk(5.75,5.55);
+    await roundTrip('basin-tap',6.23,5.41);
+    await walk(7.45,5.58);await roundTrip('shower',8.37,5.51);
+    expect(snap().player.grounded && snap().player.y>.06,'Shower step did not support Ari');
+    await walk(7.45,5.58);await walk(6.15,5.58);await walk(4.42,5.55);
+    await walk(4.42,3.35);await walk(5.80,3.35);
+    await roundTrip('bed-fan',5.50,2.45);
+    await roundTrip('bedside-lamp',5.93,1.23);
+    await walk(5.80,3.35);await walk(4.39,3.35);
+    await walk(3.65,3.48);await walk(3.64,1.28);
+    await roundTrip('television',3.94,1.28);
+    await walk(3.36,.90);await roundTrip('living-fan',2.42,.69);
+    await walk(3.57,1.02);await walk(3.63,3.45);await walk(start.x,start.z);
+    expect(snap().room==='living' && snap().player.grounded,'Tour must return to the original room and floor');
+    passed('Return to the starting position',{distanceM:metres(distance(start,snap().player))});
   }
   function onError(event) {
     if (event.target?.tagName === 'SCRIPT') failure = new Error('Script could not load: ' + event.target.src);
@@ -152,7 +208,7 @@ async function runSmokeTest() {
     escape();
     expect(snap().state === 'playing', 'Escape did not resume gameplay.');
     passed('Escape resumes gameplay');
-    if (testTumbler) await tumblerRoute(start, moved.player);
+    if (scenario==='tumbler'||scenario==='apartment') await apartmentRoute(start, moved.player);
     result.status = 'passed';
   } catch (error) {
     result.message = String(error?.message || error);

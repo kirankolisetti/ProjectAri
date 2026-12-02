@@ -3,91 +3,9 @@
 // handlers, character rig, animation, geometry and simulation are production
 // modules. Drawing, image decode, device events and the frame clock run locally.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { registerHooks } from 'node:module';
+import { T, bootLocalGame, drawnScene, drawnCamera, element, infoButtons, snap, player, ui, event, press, tap, ticks } from './local-game.mjs';
 
-const root = new URL('../', import.meta.url);
-const threeURL = new URL('vendor/three.module.js', root);
-const loaderURL = new URL('vendor/addons/GLTFLoader.js', root);
-let drawnScene, drawnCamera;
-globalThis.TestRenderer = class {
-  shadowMap = {};
-  capabilities = { isWebGL2: false };
-  info = { render: { calls: 0 } };
-  renderTarget = null;
-  getRenderTarget() { return this.renderTarget; }
-  setRenderTarget(target) { this.renderTarget = target; }
-  setPixelRatio() {}
-  setSize() {}
-  render(scene, camera) { drawnScene = scene; drawnCamera = camera; }
-};
-const moduleText = 'export * from ' + JSON.stringify(threeURL.href) + ';export const WebGLRenderer = globalThis.TestRenderer;';
-const shim = 'data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64');
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === 'three') return { url: shim, shortCircuit: true };
-    if (specifier === 'three/addons/loaders/GLTFLoader.js') return { url: loaderURL.href, shortCircuit: true };
-    return next(specifier, context);
-  }
-});
-const paint = new Proxy({ createLinearGradient: () => ({ addColorStop() {} }) }, {
-  get: (obj, prop) => obj[prop] ?? (() => {})
-});
-class Element extends EventTarget {
-  dataset = {}; style = {}; children = []; open = false; hidden = false;
-  clientWidth = 1280; clientHeight = 720; textContent = '';
-  getContext() { return paint; }
-  append(...children) { this.children.push(...children); }
-  focus() {} setAttribute() {} setPointerCapture() {} releasePointerCapture() {}
-  hasPointerCapture() { return false; }
-  querySelector() { return this.children[0] ||= new Element(); }
-}
-const html = await readFile(new URL('index.html', root), 'utf8');
-const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
-const element = id => { assert.ok(elements.has(id), 'DOM element missing: ' + id); return elements.get(id); };
-globalThis.document = Object.assign(new EventTarget(), {
-  body: new Element(), createElement: () => new Element(), getElementById: element,
-  querySelector: selector => selector === 'dialog[open]' ? null : element(selector.slice(1)),
-  querySelectorAll: () => []
-});
-globalThis.window = Object.assign(new EventTarget(), { setTimeout: () => 0, clearTimeout() {} });
-globalThis.self = globalThis;
-globalThis.location = { search: '?qa' };
-globalThis.createImageBitmap = async () => ({ width: 256, height: 256 });
-let now = 100, nextFrame;
-Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => now } });
-globalThis.requestAnimationFrame = callback => { nextFrame = callback; };
-const T = await import('three');
-const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-GLTFLoader.prototype.loadAsync = async function (url) {
-  const bytes = await readFile(new URL(url));
-  return this.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-};
-T.TextureLoader.prototype.load = function (url, onLoad) {
-  const texture = new T.Texture();
-  onLoad?.(texture);
-  return texture;
-};
-await import(new URL('game.mjs', root));
-for (let i = 0; !window.apartmentQA && i < 500; i++) {
-  assert.ok(!element('load-error').textContent, element('load-error').textContent);
-  await new Promise(resolve => setTimeout(resolve, 10));
-}
-assert.ok(window.apartmentQA, 'Game did not boot');
-const snap = () => window.apartmentQA.snapshot();
-const player = () => snap().player;
-const ui = name => element(name).textContent;
-const event = (target, name, fields) => target.dispatchEvent(Object.assign(new Event(name, { cancelable: true }), fields));
-const keys = new Set();
-function press(key, held) {
-  if (keys.has(key) === held) return;
-  event(window, held ? 'keydown' : 'keyup', { key: key === 'Escape' ? key : key.replace('Key',''), code: key, repeat: false });
-  held ? keys.add(key) : keys.delete(key);
-}
-function tap(key) { press(key, true); press(key, false); }
-function ticks(frames, hz = 60) {
-  for (let i = 0; i < frames; i++) { now += 1000 / hz; nextFrame(now); }
-}
+await bootLocalGame();
 function walk(x, z) {
   // Drive the four production key bindings using position feedback from the
   // read-only QA snapshot. Release early to allow for measured braking.
@@ -114,9 +32,10 @@ function expectAction(id) {
 const handBones = drawnScene.getObjectByName('Skin').skeleton.bones;
 const gripBone = name => handBones.find(bone => bone.name.replace(/^mixamorig:?/, '') === name);
 const palm = new T.Vector3(), finger = new T.Vector3();
-function grip() {
-  gripBone('RightHand').getWorldPosition(palm);
-  gripBone('RightHandMiddle1').getWorldPosition(finger);
+function grip(left=false) {
+  const side=left?'Left':'Right';
+  gripBone(side+'Hand').getWorldPosition(palm);
+  gripBone(side+'HandMiddle1').getWorldPosition(finger);
   return palm.lerp(finger,.72);
 }
 
@@ -131,7 +50,7 @@ function assertDoorPose(name, open) {
 // leaf turns, so passing the hand through the door to the other knob cannot pass.
 const doorHz = Number(process.env.DOOR_TEST_HZ || 60);
 assert.ok([30, 60, 120].includes(doorHz), 'DOOR_TEST_HZ must be 30, 60 or 120');
-function cycleDoor(id, name, open, side) {
+function cycleDoor(id, name, open, side, carrying=false) {
   expectAction(id);
   assert.equal(snap().actions[id], !open);
   const leaf = drawnScene.getObjectByName(name + ' hinged leaf');
@@ -151,16 +70,20 @@ function cycleDoor(id, name, open, side) {
         a.getWorldPosition(knobPosition).distanceToSquared(stance) <
         b.getWorldPosition(knobPosition).distanceToSquared(stance) ? a : b);
       knob.getWorldPosition(startKnob);
-      initialGap = grip().distanceTo(startKnob);
+      initialGap = grip(carrying).distanceTo(startKnob);
     }
     if (contactFrame === undefined) continue;
     const elapsed = frame - contactFrame;
     if (elapsed <= doorHz * 7 / 30) {
       knob.getWorldPosition(knobPosition);
-      const gap = grip().distanceTo(knobPosition);
+      const gap = grip(carrying).distanceTo(knobPosition);
       maxGap = Math.max(maxGap, gap);
       if (elapsed === doorHz / 10) gap100ms = gap;
       if (elapsed === doorHz * 7 / 30) travel = startKnob.distanceTo(knobPosition);
+    }
+    if(carrying){
+      assert.ok(snap().held,'Operating a door must retain the tumbler');
+      assert.ok(grip().distanceTo(cupVisual.position)<.065,'Occupied hand lost the cup at '+id+' '+side+' gap='+grip().distanceTo(cupVisual.position)+' m at '+frame+' '+[player().x,player().z]);
     }
     // Ask for ordinary movement just after the short grip, while the door
     // continues opening. Do not wait for the door's automatic retreat to end.
@@ -173,7 +96,7 @@ function cycleDoor(id, name, open, side) {
       assert.ok(player().x < recoveryX - .08, 'Manual steering did not resume after releasing the knob');
     }
   }
-  const label = name + ', ' + side + ' ' + (open ? 'open' : 'close');
+  const label = name + (carrying?' with cup':'') + ', ' + side + ' ' + (open ? 'open' : 'close');
   assert.notEqual(contactFrame, undefined, 'Failed to actuate ' + label);
   assertDoorPose(name, open);
   const cm = value => (value * 100).toFixed(1);
@@ -453,3 +376,136 @@ tap('KeyF'); ticks(18); assert.ok(snap().sip > 0);
 tap('Escape'); element('reset').dispatchEvent(new Event('click')); ticks(140);
 assert.ok(!snap().held && snap().sip===0,'Reset mid-sip must clear the occupied hand');
 assert.ok(initialCup.distanceTo(cupVisual.position)<.03,'Reset must return the tumbler to the original table');
+
+function fresh() {
+  if(snap().state==='playing')tap('Escape');
+  element('reset').dispatchEvent(new Event('click')); ticks(3);
+  event(canvas,'pointerdown',{pointerId:9,clientX:0,clientY:0,button:0});
+  event(canvas,'pointermove',{pointerId:9,clientX:90,clientY:0});
+  event(canvas,'pointerup',{pointerId:9});
+}
+function seatedDrink(id) {
+  expectAction(id); tap('KeyE'); ticks(150);
+  assert.equal(snap().seat,id); assert.equal(snap().seatAmount,1);
+  assert.ok(snap().held && !element('drink').hidden);
+  const anchor=player();
+  press('KeyW',true); ticks(20); press('KeyW',false);
+  assert.deepEqual(player(),anchor,'Seated movement displaced Ari');
+  const result=assertSip(()=>tap('KeyF'),true);
+  assert.ok(result.closestCm<1,'Seated rim contact on '+id);
+  tap('KeyE'); ticks(90);
+  assert.ok(!snap().seat && snap().held,'Standing up emptied the occupied hand');
+  console.log('PASS carry, sit, sip and stand with cup on '+id,JSON.stringify(result));
+}
+fresh();
+walk(3.15,5.65); walk(3.16,6.43); walk(1.66,6.44);
+expectAction('tumbler'); tap('KeyE'); ticks(150);
+walk(2.75,6.44); walk(2.75,3.49); walk(1.45,3.53); walk(1.36,3.21);
+seatedDrink('sofa');
+walk(1.46,3.53); walk(3.50,3.52);
+for(const [id,name,z] of [['bed-door','Bedroom door',3.35],['bath-door','Bathroom door',5.55]]) {
+  for(const side of ['hall','room']){
+    for(const open of [false,true]){
+      walk(side==='hall'?4.39:5.80,z);
+      cycleDoor(id,name,open,side,true);
+    }
+    if(side==='hall'){
+      walk(5.80,z);
+      if(id==='bed-door'){walk(5.90,1.92);seatedDrink('bed');walk(5.80,z)}
+    }
+  }
+  walk(4.42,z);
+}
+console.log('PASS opposite-hand knob contact from both sides of both doors while the right hand keeps the cup');
+
+fresh();
+function displacementDuring(frames,hz){
+  const start=player(); press('KeyD',true); ticks(frames,hz); press('KeyD',false);
+  const end=player(); return Math.hypot(end.x-start.x,end.z-start.z);
+}
+const hitch=displacementDuring(1,5); fresh();
+const normal=displacementDuring(12,60);
+assert.ok(normal>.10 && Math.abs(hitch-normal)<.002,'200 ms foreground stall lost movement: '+hitch+' vs '+normal);
+console.log('PASS 200 ms foreground stall matched twelve frames, '+hitch.toFixed(3)+' m');
+
+fresh();
+press('KeyW',true);ticks(8);
+document.hidden=true;event(document,'visibilitychange',{}); assert.equal(snap().state,'paused');
+const hiddenPos=player();ticks(1,1/45);
+assert.deepEqual(player(),hiddenPos,'Hidden tab advanced simulation');
+press('KeyW',false);document.hidden=false;event(document,'visibilitychange',{});
+assert.equal(snap().state,'paused');tap('Escape');ticks(70);
+const stopped=player();ticks(60);assert.deepEqual(player(),stopped,'Stale key after tab return');
+console.log('PASS hidden-tab key release, 45-second gap and explicit resume');
+
+fresh();
+const standingHip = gripBone('Hips').getWorldPosition(new T.Vector3()).y;
+walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
+expectAction('sofa');tap('KeyE');ticks(150);
+assert.ok(gripBone('Hips').getWorldPosition(new T.Vector3()).y < standingHip-.14);
+fresh();
+assert.ok(!snap().seat && Math.abs(gripBone('Hips').getWorldPosition(new T.Vector3()).y-standingHip)<.025);
+walk(4.39,3.35);expectAction('bed-door');tap('KeyE');
+for(let i=0;i<200 && snap().actions['bed-door'];i++)ticks(1);
+for(let i=0;i<100 && Math.abs(openLeaf.rotation.y)<.25;i++)ticks(1);
+assert.ok(Math.abs(openLeaf.rotation.y)>=.25 && Math.abs(openLeaf.rotation.y)<1.45,'Door reached a partial angle during restart test');
+fresh();assert.ok(snap().actions['bed-door'] && !snap().busy);
+assert.ok(Math.abs(openLeaf.rotation.y)<.05);
+console.log('PASS restart from a fully seated pose and a partially closed door');
+
+function padForward(brisk) {
+  fresh();
+  const start=player();
+  pad.axes[1]=-1;pad.buttons[4].pressed=brisk;ticks(48);
+  pad.axes[1]=0;pad.buttons[4].pressed=false;
+  return Math.hypot(player().x-start.x,player().z-start.z);
+}
+const normalStick=padForward(false), briskStick=padForward(true);
+assert.ok(briskStick>normalStick+.26,'Left bumper travel '+briskStick+' vs walk '+normalStick);
+fresh();const beforeLook=drawnCamera.getWorldDirection(new T.Vector3());
+pad.axes[2]=.65;pad.axes[3]=.35;ticks(25);pad.axes[2]=pad.axes[3]=0;
+assert.ok(drawnCamera.getWorldDirection(new T.Vector3()).angleTo(beforeLook)>.15,'Right stick must turn the view');
+tap('KeyC');ticks(1);
+assert.ok(Math.hypot(drawnCamera.position.x-player().x,drawnCamera.position.z-player().z)<.001);
+assert.ok(Math.abs(drawnCamera.position.y-player().y-1.655)<.01);
+console.log('PASS gamepad brisk walking, two-axis camera and first-person eye position');
+fresh();
+const stick=element('stick');
+event(stick,'pointerdown',{pointerId:10,clientX:91,clientY:50});
+event(stick,'pointermove',{pointerId:99,clientX:10,clientY:50});
+const touchStart=player();ticks(20);
+event(stick,'pointercancel',{pointerId:10}); ticks(70);
+assert.ok(player().x>touchStart.x+.21,'Touch movement was lost to a second pointer');
+const touchStop=player();ticks(40);assert.deepEqual(player(),touchStop);
+event(stick,'pointerdown',{pointerId:11,clientX:50,clientY:10});
+event(window,'blur',{});assert.equal(snap().state,'paused');
+tap('Escape');ticks(60);assert.deepEqual(player(),touchStop,'Blur retained the touch stick');
+pad.axes[0]=1;ticks(10);pad.connected=false;ticks(60);
+const disconnect=player();ticks(25);assert.deepEqual(player(),disconnect,'Disconnected gamepad kept moving Ari');
+pad.axes[0]=0;pad.connected=true;ticks(2);
+console.log('PASS cancelled or competing touch pointers, blur and gamepad disconnection');
+
+tap('Escape');
+const galleryButton=infoButtons.find(b=>b.dataset.open==='gallery'), dialog=element('info-dialog');
+galleryButton.dispatchEvent(new Event('click'));assert.ok(dialog.open);
+const thumbnails=element('gallery-grid').children;
+assert.equal(thumbnails.length,17);
+for(let i=0;i<17;i++){
+  thumbnails[i].dispatchEvent(new Event('click'));
+  assert.equal(element('detail-image').src,i===16?'./assets/ari-reference.jpg':'./assets/reference/'+String(i+1).padStart(2,'0')+'.jpg');
+}
+event(window,'keydown',{code:'ArrowRight',key:'ArrowRight'});assert.match(ui('detail-caption'),/Living room · 1/);
+event(window,'keydown',{code:'ArrowLeft',key:'ArrowLeft'});assert.equal(ui('detail-caption'),'Ari Kale');
+tap('Escape');assert.ok(dialog.open&&element('gallery-detail').hidden);
+tap('Escape');assert.ok(!dialog.open && snap().state==='paused');
+assert.equal(document.activeElement,galleryButton);
+infoButtons.find(b=>b.dataset.open==='controls').dispatchEvent(new Event('click'));
+assert.ok(dialog.open&&!element('controls').hidden);element('close-info').dispatchEvent(new Event('click'));
+console.log('PASS all sixteen apartment reference photos, character sheet, wrapping, controls and focus return');
+
+tap('Escape');
+canvas.dispatchEvent(new Event('webglcontextlost',{cancelable:true}));
+assert.equal(snap().state,'lost');const afterLoss=player();
+tap('Escape');press('KeyW',true);ticks(20);press('KeyW',false);
+assert.deepEqual(player(),afterLoss);assert.ok(element('start').disabled && /Reload/i.test(ui('load-error')));
+console.log('PASS running context loss freezes simulation and shows recovery');

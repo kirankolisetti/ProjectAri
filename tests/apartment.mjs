@@ -167,3 +167,77 @@ assert.deepEqual([...visited].sort(), rooms.map(r => r.id).sort());
 assert.deepEqual([...reached].sort(), [...actions.keys()].sort());
 assert.ok(p.grounded && Math.abs(p.y) < 1e-4);
 console.log('PASS Continuous walk from production spawn through all ' + visited.size + ' rooms, both operable doors and all ' + reached.size + ' furniture/fixture actions (' + simulation.boxes.length + ' production colliders), carrying the dining tumbler to kitchen granite and returning to spawn');
+
+// Start with a sleeping cup in the arc of the real hinged leaf. Measure its
+// center independently in the visible panel's local frame on every sample.
+for (const [id, z, side] of [['bed-door',3.35,-1],['bath-door',5.55,1]]) {
+  const a = actions.get(id), box = simulation.boxes.find(b => b.id === id);
+  const leaf = scene.getObjectByName(id === 'bed-door' ? 'Bedroom door hinged leaf' : 'Bathroom door hinged leaf');
+  for (const hz of [30,60,120]) {
+    const tick = () => simulation.advance(1/hz);
+    simulation.placePlayer({x:4,z});
+    for (const opening of [false,true]) {
+      a.onChange(!opening, true);
+      const x = 5 + .61*Math.SQRT1_2, cupZ = leaf.position.z + side*.61*Math.SQRT1_2;
+      const cup = simulation.spawnTumbler({x,y:.075,z:cupZ});
+      for (let i=0;i<2*hz;i++) tick();
+      assert.ok(cup.settled,'Tumbler must be asleep before the hinge moves');
+      a.onChange(opening);
+      const local = new T.Vector3();
+      let nearest=Infinity;
+      for (let i=0;i<2*hz;i++) {
+        tick();
+        leaf.worldToLocal(local.set(cup.x,cup.y,cup.z));
+        const offX = Math.abs(local.x - box.w/2) - box.w/2;
+        const offZ = Math.abs(local.z) - box.d/2;
+        nearest = Math.min(nearest,Math.hypot(Math.max(0,offX),Math.max(0,offZ)) + Math.min(0,Math.max(offX,offZ)));
+      }
+      assert.ok(nearest>.014, id+' passed through the cup at '+hz+' Hz: '+nearest);
+      const travelled = Math.hypot(cup.x-x,cup.z-cupZ);
+      assert.ok(travelled>.16 && travelled<1.6,'Door must push the loose cup a bounded distance');
+      for (let i=0;i<10*hz;i++) tick();
+      assert.ok(cup.settled && cup.y>.026 && cup.y<.08, 'Pushed tumbler must settle on the floor');
+      assert.ok(Math.abs(leaf.rotation.y-(opening?side*.035:-side*Math.PI/2))<.003);
+      console.log('PASS '+id+' '+(opening?'opening':'closing')+' pushes sleeping cup at '+hz+' Hz, displacement '+(travelled*100).toFixed(1)+' cm');
+    }
+  }
+
+  // Pause against a person standing in the swept volume, then finish after
+  // they clear it. The leaf must keep its collision and visual poses together.
+  simulation.placePlayer({x:5+.60*Math.SQRT1_2,z:leaf.position.z+side*.60*Math.SQRT1_2});
+  a.onChange(true,true); a.onChange(false);
+  for (let i=0;i<240;i++) simulation.advance(1/120);
+  const halted=leaf.rotation.y;
+  assert.ok(Math.abs(halted)>.06 && Math.abs(halted)<1.4,'Door failed to stop before Ari');
+  for (let i=0;i<30;i++) simulation.advance(1/60);
+  assert.equal(leaf.rotation.y,halted);
+  assert.equal(simulation.querySolid(simulation.player),null);
+  simulation.placePlayer({x:4,z});
+  for (let i=0;i<90;i++) simulation.advance(1/60);
+  assert.ok(Math.abs(Math.abs(leaf.rotation.y)-Math.PI/2)<.003);
+  console.log('PASS '+id+' waits for Ari to clear the arc and resumes');
+}
+
+let seed = 0x415249;
+function random() { seed = (Math.imul(seed,1664525)+1013904223)>>>0; return seed / 4294967296; }
+let samples = 0;
+for (const [x,z] of [[3.3,4.25],[5.78,2.5],[6.23,5.53],[3.65,7.56]]) {
+  simulation.placePlayer({x,z});
+  let clock=0,nextInput=0,input={};
+  while (clock<300) {
+    if (clock>=nextInput) {
+      const angle=random()*2*Math.PI, strength=random();
+      input={x:strength*Math.cos(angle),z:strength*Math.sin(angle),run:random()>.46};
+      nextInput=clock+.18+random()*1.1;
+    }
+    const dt=[1/15,1/24,1/30,1/60,1/120,1/144,.20][Math.floor(random()*7)];
+    const previous={x:p.x,z:p.z};
+    simulation.advance(dt,input); clock+=dt; samples++;
+    assert.ok(rooms.some(r=>p.x>=r.x0&&p.x<=r.x1&&p.z>=r.z0&&p.z<=r.z1),'Ari left the apartment');
+    assert.ok(p.y>=-1e-5 && p.y<.17 && Number.isFinite(p.speed));
+    assert.ok(Math.hypot(p.x-previous.x,p.z-previous.z)<=2.71*(dt+1/120)+.002,'Unexpected positional jump');
+    const hit=simulation.querySolid(p,p.radius-.001);
+    assert.ok(!hit,'Ari penetrated '+hit?.id+' at '+[p.x,p.y,p.z]+' on sample '+samples);
+  }
+}
+console.log('PASS Seeded 20 simulated minutes across four starts, '+samples+' mixed-rate frames including 200 ms stalls');

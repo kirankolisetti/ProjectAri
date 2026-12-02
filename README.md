@@ -34,16 +34,13 @@ python3 tools/pack.py
 
 This produces a static `dist/` folder and a standalone `Aris-Apartment.html` one level above the source folder. To work on the original ES modules, serve the project directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`.
 
-The Node checks use Node 22.15 or later.
+The local acceptance suite uses Node 22.15 or later.
 
 ```sh
-node tests/physics.mjs
-node tests/apartment.mjs
-node tests/input.mjs
-node character/verify.cjs
+node tests/run-all.mjs
 ```
 
-The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. GPU appearance and physical controller feel require a browser session.
+The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 21-step apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
 
 ## Asset provenance
 

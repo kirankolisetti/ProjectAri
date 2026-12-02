@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const tau = Math.PI * 2;
 const right = new THREE.Vector3(1, 0, 0);
+const up = new THREE.Vector3(0, 1, 0);
 const vector = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const quaternion = () => new THREE.Quaternion();
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
@@ -163,6 +164,7 @@ function createMotion(root, skin) {
         amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
     }));
     return { s, side, hand, middle, fingers, sole: soleHeights(named[side+'Foot'],s), toe: named[side+'ToeBase'],
+      plantYaw: 0, turnLift: 0,
       palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
       leg: chain(named[side+'UpLeg'], named[side+'Leg'], named[side+'Foot']),
       arm: chain(named[side+'Arm'], named[side+'ForeArm'], hand),
@@ -176,17 +178,59 @@ function createMotion(root, skin) {
   const worldPos = vector(), deltaMove = vector(), inverseQ = quaternion(), q = quaternion(), euler = new THREE.Euler(0,0,0,'YXZ');
   const lipMesh = root.getObjectByName('AriFeatures');
   const lip = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
+  const intendedCup = vector(), safeCup = vector();
   const sipFingers = vector(.65,.73,.19).normalize();
   const sipElbowPole = vector(-.84,-1.50,.14), elbowGuide = vector();
   let cupTilt = 0, cupOffset = 0;
+  let reachIndex = 0;
   let hasPosition = false;
   const head = named.Head;
+  let lastYaw = root.rotation.y, pivotStep = null;
+  const yawDifference = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
+
+  // At a standstill the root can turn while the planted ankle stays in the
+  // same patch of tile. Only the stepping foot advances to the new heading.
+  function pivotFeet(dt, speed, seated) {
+    const yaw = root.rotation.y, delta = yawDifference(lastYaw,yaw);
+    if (!hasPosition || Math.abs(delta) > .65 || worldPos.distanceToSquared(previous) > .09) {
+      pivotStep = null;
+      for (const foot of limbs) { foot.plantYaw = yaw; foot.turnLift = 0; }
+    } else if (speed > .10 || seated > .01) {
+      pivotStep = null;
+      for (const foot of limbs) {
+        foot.plantYaw = yaw + yawDifference(lastYaw,foot.plantYaw)*Math.exp(-18*dt);
+        foot.turnLift = damp(foot.turnLift,0,22,dt);
+      }
+    } else {
+      if (!pivotStep) {
+        const rightLag=yawDifference(limbs[0].plantYaw,yaw), leftLag=yawDifference(limbs[1].plantYaw,yaw);
+        const i = Math.abs(rightLag)>=Math.abs(leftLag)?0:1;
+        const lag = i===0?rightLag:leftLag;
+        if (Math.abs(lag) > .15) {
+          const rate = dt > 0 ? delta/dt : 0;
+          const duration = clamp(.57/Math.max(1,Math.abs(rate)),.14,.24);
+          const lead = clamp(rate*duration*.72,-.53,.53);
+          pivotStep = {i, age:0, duration, start:limbs[i].plantYaw, arc:lag+lead};
+        }
+      }
+      if (pivotStep) {
+        const step = pivotStep, foot = limbs[step.i];
+        step.age += dt;
+        const t = clamp(step.age/step.duration,0,1);
+        foot.plantYaw = step.start + step.arc*smoothstep(t,0,1);
+        foot.turnLift = Math.min(.058,.018+.035*Math.abs(step.arc))*Math.sin(Math.PI*t)**2;
+        if (t === 1) pivotStep = null;
+      }
+    }
+    lastYaw = yaw;
+  }
 
   function update(dt, options = {}) {
     dt = clamp(dt || 0, 0, .075);
     const speed = clamp(Math.abs(options.speed || 0), 0, 3.2);
     const seated = clamp(Number(options.seated) || 0, 0, 1);
     const reach = clamp(Number(options.reach) || 0, 0, 1);
+    if (reach > 0) reachIndex = options.leftHand ? 1 : 0;
     const sip = options.holding ? clamp(Number(options.sip)||0,0,1) : 0;
     const lift = smoothstep(sip,0,.80), tip = smoothstep(sip,.64,1);
     cupTilt = -.70*tip;
@@ -213,6 +257,7 @@ function createMotion(root, skin) {
         direction.lerp(deltaMove.normalize(), 1-Math.exp(-16*dt)).normalize();
       }
     }
+    pivotFeet(dt,speed,seated);
     previous.copy(worldPos); hasPosition = true;
     const p = state.phase*tau, moving = state.walk, sit = state.sitting;
     const seatHeight = Number.isFinite(options.seatHeight) ? options.seatHeight : .46;
@@ -223,7 +268,8 @@ function createMotion(root, skin) {
     const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
     const sway = -Math.cos(p-.1)*moving;
     const thighHeight = lerp(.977 - .038*smoothstep(speed,1.15,2.32) + .010 * Math.cos(2*p-.5)*moving + breath*.0018, seatHeight + .184, sit) - .581*crouch;
-    hipXYZ.set(.021*sway*(1-sit) + .012*turn, thighHeight, lerp(.025, -.056, sit) + .013*moving - .125*crouch);
+    const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
+    hipXYZ.set(.021*sway*(1-sit) + .012*turn + shiftToSupport, thighHeight, lerp(.025, -.056, sit) + .013*moving - .125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     const hipYaw = .072*Math.sin(p)*moving;
     rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch, hipYaw, .025*sway+.013*turn,'YXZ')));
@@ -280,10 +326,13 @@ function createMotion(root, skin) {
       const soleHeight = lerp(limb.sole[lo],limb.sole[lo+1],slot-lo)+.0009;
       limb.ankle.set(sign*(.112+sidestep), soleHeight + footLift*legWeight, i===0 ? .006 : -.018)
         .addScaledVector(direction, offset);
+      const footYaw = yawDifference(root.rotation.y,limb.plantYaw);
+      limb.ankle.applyAxisAngle(up,footYaw);
+      limb.ankle.y += limb.turnLift;
       limb.sitAnkle.set(sign*.132, .103, .321 + .018*i);
       limb.ankle.lerp(limb.sitAnkle, sit);
       solve(limb.leg, limb.ankle, limb.legPole);
-      rotate(limb.leg.last, q.setFromAxisAngle(right,angle));
+      rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       limb.toe.quaternion.copy(rest.get(limb.toe).local);
 
       const swing = -Math.cos(phase*tau)*.183*moving;
@@ -292,7 +341,8 @@ function createMotion(root, skin) {
       limb.wrist.lerp(limb.sitWrist,sit);
       limb.wrist.y -= crouch*.48;
       limb.wrist.z += crouch*.10;
-      let engaged = 0;
+      const handReach = i===reachIndex ? state.reach : 0;
+      const handHold = i===0 ? state.hold : 0;
       if (i===0) {
         if (state.hold>.001) {
           target.set(-.198,lerp(1.086,seatHeight+.35,sit),.304);
@@ -303,28 +353,36 @@ function createMotion(root, skin) {
           // Bring the glass around the chin on the way up and down.
           limb.wrist.z+=.080*Math.sin(Math.PI*lift);
         }
-        if (state.reach>.001) {
-          target.set(-.205,lerp(1.06,seatHeight+.40,sit),.495);
-          if (options.reachTarget?.isVector3) {
-            target.copy(localTarget);
-            target.z -= .083;  // The palm extends beyond the wrist pivot.
-            target.y += .025;
-          }
-          limb.wrist.lerp(target,state.reach);
+      }
+      if (handReach>.001) {
+        target.set(sign*.205,lerp(1.06,seatHeight+.40,sit),.495);
+        if (options.reachTarget?.isVector3) {
+          target.copy(localTarget);
+          target.z -= .083;  // The palm extends beyond the wrist pivot.
+          target.y += .025;
         }
-        engaged = Math.max(state.reach,state.hold);
+        limb.wrist.lerp(target,handReach);
+      }
+      // An unoccupied hand follows the forearm with the knuckles below the wrist.
+      limb.wristDirection.set(sign*.11,-.95,.22)
+        .lerp(target.set(sign*.04,-.23,.97),Math.max(sit*.82,handHold,handReach)).normalize();
+      if(i===0 && sip>0)limb.wristDirection.lerp(sipFingers,lift).normalize();
+      if(i===0 && options.holding && options.constrainCup){
+        // If a jamb blocks the glass, tuck the wrist and glass in together.
+        intendedCup.copy(limb.wrist).addScaledVector(limb.wristDirection,limb.palmLength);
+        intendedCup.x+=cupOffset;
+        intendedCup.applyMatrix4(root.matrixWorld);
+        options.constrainCup(intendedCup,safeCup);
+        safeCup.sub(intendedCup).applyQuaternion(inverseQ.copy(rootQ).invert());
+        limb.wrist.add(safeCup);
       }
       elbowGuide.copy(limb.elbowPole);
       if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
       solve(limb.arm,limb.wrist,elbowGuide);
-      // An unoccupied hand follows the forearm with the knuckles below the wrist.
-      limb.wristDirection.set(sign*.11,-.95,.22)
-        .lerp(target.set(sign*.04,-.23,.97),Math.max(sit*.82,engaged)).normalize();
-      if(i===0 && sip>0)limb.wristDirection.lerp(sipFingers,lift).normalize();
       aim(limb.hand,limb.middle,limb.wristDirection);
       for (const f of limb.fingers) {
-        const relaxed = lerp(.37,.85,state.hold*(i===0 ? 1 : 0))*(1-.44*state.reach);
-        const flex = i===0 ? lerp(relaxed,1.18,clamp(options.grip||0,0,1)*state.reach) : relaxed;
+        const relaxed = lerp(.37,.85,handHold)*(1-.44*handReach);
+        const flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
       }
     }
@@ -349,8 +407,8 @@ function createMotion(root, skin) {
     costume.updateWorldMatrix(true,true);
   }
 
-  function getHandPosition(result) {
-    const limb = limbs[0];
+  function getHandPosition(result, leftHand=false) {
+    const limb = limbs[leftHand ? 1 : 0];
     limb.hand.getWorldPosition(result);
     limb.middle.getWorldPosition(target);
     return result.lerp(target,.72);
@@ -361,8 +419,13 @@ function createMotion(root, skin) {
     position.addScaledVector(cupAxis,cupOffset);
     rotation.setFromAxisAngle(cupAxis,cupTilt);
   }
-  update(0, {});
-  return {root,update,getHandPosition,getCupPose,state};
+  function reset() {
+    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,hold:0,blinkTime:2.7,blinkAge:1});
+    direction.set(0,0,1); hasPosition=false; reachIndex=0;
+    update(0,{});
+  }
+  reset();
+  return {root,update,reset,getHandPosition,getCupPose,state};
 }
 
 export async function createAri() {

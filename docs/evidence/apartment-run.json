@@ -1,0 +1,387 @@
+{
+  "date": "2026-12-02",
+  "branch": "qa/apartment-realism",
+  "baseline": "38d63291d755c07d34a1062ec27f8f1847675888",
+  "rig": {
+    "joints": 52,
+    "gitBlob": "8e0bc037e1cfbb16ead98a4b794a38ddd8fd7ccc"
+  },
+  "localSuites": {
+    "outcome": "passed",
+    "physicsGroups": 10,
+    "registeredActions": 11,
+    "roomColliders": 59,
+    "checksOnEveryFullTour": 21,
+    "tourRatesHz": [
+      30,
+      60,
+      120
+    ],
+    "returnDistanceM": [
+      0.017,
+      0.028,
+      0.036
+    ],
+    "expectedBootOutcomes": {
+      "unavailable WebGL": "blocked",
+      "missing character": "failed",
+      "loss while loading": "blocked",
+      "loss while compiling": "blocked"
+    },
+    "hiddenSeconds": 45
+  },
+  "motion": {
+    "pivotAnglesDegrees": [
+      90,
+      -180,
+      180
+    ],
+    "pivotRatesRadPerSecond": [
+      1.88,
+      -1.88,
+      5.5
+    ],
+    "baselineSupportTravelCm": {
+      "30": [
+        25.18,
+        50.4,
+        50.31
+      ],
+      "60": [
+        25.19,
+        50.41,
+        50.35
+      ],
+      "120": [
+        25.19,
+        50.41,
+        50.37
+      ]
+    },
+    "branchSupportTravelCm": {
+      "30": [
+        0.24,
+        0.53,
+        0.52
+      ],
+      "60": [
+        0.25,
+        0.52,
+        0.53
+      ],
+      "120": [
+        0.25,
+        0.52,
+        0.54
+      ]
+    },
+    "maxWalkMidstanceDriftCm": 0.48,
+    "fullTiltRimToLowerLipMm": 3.0,
+    "seatedSoleHeightMm": {
+      "sofa": [
+        1.8,
+        1.8
+      ],
+      "bed": [
+        1.8,
+        1.8
+      ]
+    },
+    "doorGripTrials": 48,
+    "maxPalmToKnobCenterCm": 3.4
+  },
+  "physics": {
+    "looseCupDoorSweeps": 12,
+    "cupDisplacementRangeCm": [
+      57.7,
+      66.7
+    ],
+    "stressSimulatedMinutes": 20,
+    "stressFrames": 22833,
+    "playerPenetrationToleranceMm": 1,
+    "hitchMs": 200,
+    "hitchAndRegularTravelM": 0.121
+  },
+  "graphics": {
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+    "version": "OpenGL ES 3.1 (ANGLE 2.1.27736 git hash: ded782bca9d5)",
+    "continuousTour": {
+      "size": [
+        384,
+        240
+      ],
+      "simulationHz": 30,
+      "drawnGameplayFrames": 3081,
+      "elapsedSimulationMs": 102967,
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.306,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Pick up the steel tumbler with E",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Drink with F and return the cup to carry",
+          "status": "passed",
+          "riseM": 0.578,
+          "returnErrorM": 0
+        },
+        {
+          "name": "Place the tumbler on the table and settle",
+          "status": "passed",
+          "releaseHeightM": 0.821,
+          "restingHeightM": 0.819
+        },
+        {
+          "name": "Pick up the tumbler again",
+          "status": "passed"
+        },
+        {
+          "name": "Sit, drink and stand at the sofa",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Operate bed-door in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Sit, drink and stand at the bed",
+          "status": "passed",
+          "room": "bedroom"
+        },
+        {
+          "name": "Operate bath-door in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Place the cup on the kitchen counter",
+          "status": "passed",
+          "cupCenterM": 0.959
+        },
+        {
+          "name": "Operate kitchen-tap in both directions",
+          "status": "passed",
+          "room": "kitchen"
+        },
+        {
+          "name": "Operate basin-tap in both directions",
+          "status": "passed",
+          "room": "bathroom"
+        },
+        {
+          "name": "Operate shower in both directions",
+          "status": "passed",
+          "room": "bathroom"
+        },
+        {
+          "name": "Operate bed-fan in both directions",
+          "status": "passed",
+          "room": "bedroom"
+        },
+        {
+          "name": "Operate bedside-lamp in both directions",
+          "status": "passed",
+          "room": "bedroom"
+        },
+        {
+          "name": "Operate television in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Operate living-fan in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Return to the starting position",
+          "status": "passed",
+          "distanceM": 0.017
+        }
+      ],
+      "shaderErrors": []
+    },
+    "playerCameraCaptures": [
+      {
+        "shot": "hall-walk",
+        "room": "living",
+        "renderInvocations": 2,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "walking-carry",
+        "room": "living",
+        "renderInvocations": 2,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "standing-sip",
+        "room": "living",
+        "renderInvocations": 2,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "sofa-sip",
+        "room": "living",
+        "renderInvocations": 3,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "approach-knob",
+        "room": "living",
+        "renderInvocations": 2,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "bed-sip",
+        "room": "bedroom",
+        "renderInvocations": 3,
+        "programs": 47,
+        "errors": []
+      },
+      {
+        "shot": "kitchen-tap-on",
+        "room": "kitchen",
+        "renderInvocations": 2,
+        "programs": 48,
+        "errors": []
+      },
+      {
+        "shot": "shower-on",
+        "room": "bathroom",
+        "renderInvocations": 2,
+        "programs": 51,
+        "errors": []
+      }
+    ],
+    "inspectionViews": [
+      {
+        "name": "living",
+        "draws": 350,
+        "triangles": 473809,
+        "programs": 24,
+        "errors": []
+      },
+      {
+        "name": "bedroom",
+        "draws": 318,
+        "triangles": 441055,
+        "programs": 25,
+        "errors": []
+      },
+      {
+        "name": "kitchen",
+        "draws": 286,
+        "triangles": 404513,
+        "programs": 26,
+        "errors": []
+      },
+      {
+        "name": "bathroom",
+        "draws": 330,
+        "triangles": 414737,
+        "programs": 30,
+        "errors": []
+      }
+    ],
+    "qualityTargets": {
+      "native": {
+        "samples": 4,
+        "type": 1016,
+        "w": 720,
+        "h": 440
+      },
+      "ldr": {
+        "samples": 4,
+        "type": 1009,
+        "w": 720,
+        "h": 440
+      },
+      "nomultisample": {
+        "samples": 0,
+        "type": 1016,
+        "w": 720,
+        "h": 440
+      },
+      "adaptive": {
+        "samples": 0,
+        "type": 1016,
+        "w": 547,
+        "h": 334
+      }
+    },
+    "kitchenEdgeComparison": {
+      "testSize": [
+        720,
+        440
+      ],
+      "referenceSize": [
+        1440,
+        880
+      ],
+      "highContrastPixelCount": 34418,
+      "meanRGBErrorBefore": 14.6455,
+      "meanRGBErrorAfter": 12.8291
+    },
+    "bedroomWallComparison": {
+      "cropXYWH": [
+        15,
+        160,
+        155,
+        95
+      ],
+      "thresholdRGBGreaterThan": 235,
+      "nearWhitePercentBefore": 15.2801,
+      "nearWhitePercentAfter": 0.0407
+    },
+    "clip": {
+      "size": [
+        576,
+        352
+      ],
+      "fps": 30,
+      "frames": 186
+    }
+  },
+  "standalones": {
+    "Aris-Apartment.html": {
+      "sha256": "74fa462149488abf615594291e5c5e5fc6e345981decfba3cca97af1074183b3"
+    },
+    "ProjectAri-Browser-Test.html": {
+      "sha256": "76c9fa7eb8dc0a87b7749160905242f30664dd171a4df02a20ec64bb172332f9"
+    }
+  },
+  "remaining": [
+    "Physical Xbox controller and Bluetooth latency",
+    "Browser compositor and hardware frame pacing",
+    "Photographic match of face, hair, cloth, cushions and exterior",
+    "Foreground rack obstructs some kitchen-tap sightlines"
+  ]
+}

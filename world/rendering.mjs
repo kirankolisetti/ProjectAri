@@ -70,9 +70,19 @@ export function createRenderer(canvas){
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
   const webgl2=renderer.capabilities.isWebGL2
+  const hdr=webgl2&&renderer.extensions.has('EXT_color_buffer_float')
+  let samples=0
+  if(webgl2){
+    // The post-process draws from its own framebuffer. Canvas antialiasing
+    // alone misses thin grille bars, grout and handles inside that texture.
+    const gl=renderer.getContext()
+    const supported=format=>Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES)||[])
+    const depth=supported(gl.DEPTH_COMPONENT24)
+    samples=Math.max(0,...supported(hdr?gl.RGBA16F:gl.RGBA8).filter(n=>n<=4&&depth.includes(n)))
+  }
   const target=webgl2?new T.WebGLRenderTarget(1,1,{
-    minFilter:T.LinearFilter,magFilter:T.LinearFilter,type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType,
-    depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),samples:0
+    minFilter:T.LinearFilter,magFilter:T.LinearFilter,type:hdr?T.HalfFloatType:T.UnsignedByteType,
+    depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),samples
   }):null
   const post=new T.Scene(), quadCamera=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const uniforms={colour:{value:target?.texture},depthMap:{value:target?.depthTexture},reproject:{value:new T.Matrix4()},aspect:{value:1},heightPixels:{value:800}}
@@ -113,7 +123,11 @@ export function createRenderer(canvas){
     const scale=Math.min(requestedScale,1720/w,1080/h)
     if(w!==lastWidth||h!==lastHeight||scale!==lastScale){
       renderer.setPixelRatio(scale);renderer.setSize(w,h,false)
-      target?.setSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)))
+      if(target){
+        const quality=requestedScale>=1?samples:0
+        if(target.samples!==quality){target.dispose();target.samples=quality}
+        target.setSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)))
+      }
       uniforms.aspect.value=w/h; uniforms.heightPixels.value=h*scale
       lastWidth=w;lastHeight=h;lastScale=scale
     }

@@ -298,7 +298,7 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   const shadeMat=new T.MeshStandardMaterial({color:0xd8bc89,roughness:.95,emissive:0xffc575,emissiveIntensity:.30,side:T.DoubleSide});
   const shade=cyl(stand,'Linen lampshade',.084,.854,-.066,.082,.129,.176,shadeMat,48);
   shade.userData.dynamic=true;
-  const lamp=new T.PointLight(0xffc999,5.2,3.3,2);lamp.position.set(.084,.838,-.066);stand.add(lamp);
+  const lamp=new T.PointLight(0xffc387,1.55,3.3,2);lamp.position.set(.084,.854,-.066);stand.add(lamp);
   lamp.userData.dynamic=true;
   action({id:'bedside-lamp',kind:'toggle',label:on=>on?'Switch off bedside lamp':'Switch on bedside lamp',x:5.91,z:.92,radius:.85,initial:true,
     approach:{x:5.98,z:1.01},target:{x:5.984,y:.72,z:.414},
