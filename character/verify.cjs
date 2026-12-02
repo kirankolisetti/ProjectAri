@@ -74,6 +74,47 @@ async function verifyMidstance(createAri, THREE) {
   assert.deepEqual(errors, [], 'Sole drift exceeded the 2 cm gate');
 }
 
+function verifySip(ari, THREE) {
+  const face = ari.root.getObjectByName('AriFeatures');
+  const bones = ari.root.getObjectByName('Skin').skeleton.bones;
+  const shoulder = bones.find(bone => bone.name.endsWith('RightArm'));
+  const elbow = bones.find(bone => bone.name.endsWith('RightForeArm'));
+  const shoulderPoint = new THREE.Vector3(), elbowPoint = new THREE.Vector3();
+  const center = new THREE.Vector3(), lip = new THREE.Vector3(), tilt = new THREE.Quaternion();
+  const up = new THREE.Vector3(0,1,0), axis = new THREE.Vector3();
+  let maxGap = 0;
+  for (const fps of [30,60,120]) {
+    ari.root.position.set(2.4,.08,-1.3);
+    ari.root.rotation.y += .87;
+    for (let frame=0; frame<=fps*3; frame++) {
+      const t = frame/fps;
+      const sip = THREE.MathUtils.smoothstep(t,0,1)*(1-THREE.MathUtils.smoothstep(t,2,3));
+      ari.update(1/fps,{holding:true,sip});
+      ari.root.updateMatrixWorld(true);
+      ari.getCupPose(center,tilt);
+      const angle = axis.copy(up).applyQuaternion(tilt).angleTo(up);
+      ari.root.worldToLocal(shoulder.getWorldPosition(shoulderPoint));
+      ari.root.worldToLocal(elbow.getWorldPosition(elbowPoint));
+      assert.ok(shoulderPoint.y-elbowPoint.y>.055,'Drinking elbow rose to shoulder height');
+      if (t>=1 && t<=2) {
+        // Measure the actual skinned lower lip in the cup's local frame.
+        face.getVertexPosition(1442,lip).applyMatrix4(face.matrixWorld);
+        lip.sub(center).applyQuaternion(tilt.invert());
+        const gap = Math.hypot(lip.y-.059,Math.hypot(lip.x,lip.z)-.038);
+        maxGap = Math.max(maxGap,gap);
+        assert.ok(angle>.55 && angle<.83,'Tumbler tipping angle at lip');
+        assert.ok(elbowPoint.z-shoulderPoint.z>.15,'Drinking elbow folded behind the shoulder');
+      }
+      if (frame===fps*3) {
+        assert.ok(angle < .001,'Finished sip left the tumbler tilted');
+        assert.ok(center.distanceTo(ari.getHandPosition(lip))<.002,'Finished sip lost the carry grip');
+      }
+    }
+  }
+  assert.ok(maxGap<.006,'Drinking rim missed the fitted lip by '+maxGap.toFixed(4)+' m');
+  console.log('Sip contact at 30/60/120 Hz: maximum lower-lip to rim gap '+(maxGap*100).toFixed(2)+' cm; returned upright.');
+}
+
 async function verify() {
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
@@ -87,6 +128,7 @@ async function verify() {
   const { createAri } = await import(new URL('character/ari.js', base).href);
   const point = new THREE.Vector3();
   await verifyMidstance(createAri, THREE);
+  verifySip(await createAri(),THREE);
 
   for (const speed of [.6, 1.4, 2.2]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');

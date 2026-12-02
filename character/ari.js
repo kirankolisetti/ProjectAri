@@ -163,6 +163,7 @@ function createMotion(root, skin) {
         amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
     }));
     return { s, side, hand, middle, fingers, sole: soleHeights(named[side+'Foot'],s), toe: named[side+'ToeBase'],
+      palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
       leg: chain(named[side+'UpLeg'], named[side+'Leg'], named[side+'Foot']),
       arm: chain(named[side+'Arm'], named[side+'ForeArm'], hand),
       legPole: vector(s*.04,0,1), elbowPole: vector(s*.45,-.42,-.8),
@@ -173,6 +174,11 @@ function createMotion(root, skin) {
   const state = { clock: 0, phase: .005, walk: 0, sitting: 0, reach: 0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
   const target = vector(), localTarget = vector(), direction = vector(0,0,1), previous = vector();
   const worldPos = vector(), deltaMove = vector(), inverseQ = quaternion(), q = quaternion(), euler = new THREE.Euler(0,0,0,'YXZ');
+  const lipMesh = root.getObjectByName('AriFeatures');
+  const lip = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
+  const sipFingers = vector(.65,.73,.19).normalize();
+  const sipElbowPole = vector(-.84,-1.50,.14), elbowGuide = vector();
+  let cupTilt = 0, cupOffset = 0;
   let hasPosition = false;
   const head = named.Head;
 
@@ -181,6 +187,10 @@ function createMotion(root, skin) {
     const speed = clamp(Math.abs(options.speed || 0), 0, 3.2);
     const seated = clamp(Number(options.seated) || 0, 0, 1);
     const reach = clamp(Number(options.reach) || 0, 0, 1);
+    const sip = options.holding ? clamp(Number(options.sip)||0,0,1) : 0;
+    const lift = smoothstep(sip,0,.80), tip = smoothstep(sip,.64,1);
+    cupTilt = -.70*tip;
+    cupOffset = .028*lift;
     state.clock += dt;
     state.sitting = damp(state.sitting, seated, 7, dt);
     state.reach = damp(state.reach, reach, 16, dt);
@@ -222,7 +232,8 @@ function createMotion(root, skin) {
       const twist = (index-1)*(-.040*Math.sin(p)*moving + .05*turn);
       rotate(bone, q.setFromEuler(euler.set(bend + (index+1)*breath*.0026, twist, -.009*sway,'YXZ')));
     }
-    let gazeYaw = Math.sin(state.clock*.63)*.037, gazePitch = .009*breath;
+    let gazeYaw = Math.sin(state.clock*.63)*.037-.05*lift;
+    let gazePitch = .009*breath + .12*Math.sin(Math.PI*lift) - .10*tip;
     if (options.reachTarget?.isVector3) {
       localTarget.copy(options.reachTarget).applyMatrix4(parentInverse);
       const eye = modelPosition(head,target);
@@ -232,23 +243,34 @@ function createMotion(root, skin) {
     }
     rotate(named.Neck, q.setFromEuler(headEuler.set(gazePitch*.4,gazeYaw*.4,0,'YXZ')));
     rotate(head, q.setFromEuler(headEuler.set(gazePitch+.014*Math.sin(p)*moving+.42*crouch,gazeYaw+.085*turn,-.012*sway,'YXZ')));
+    if(sip>0){
+      // This vertex is the center of the fitted lower lip. The 38 mm rim rolls
+      // around it after the lift finishes, keeping the glass outside the face.
+      head.updateWorldMatrix(true,false);
+      lipMesh.parent.updateWorldMatrix(true,false);
+      lipMesh.updateMatrixWorld(true);
+      lipMesh.getVertexPosition(1442,lip).applyMatrix4(lipMesh.matrixWorld).applyMatrix4(parentInverse);
+      rim.set(0,.059,-.038).applyAxisAngle(right,cupTilt);
+      sipWrist.copy(lip).sub(rim).addScaledVector(sipFingers,-limbs[0].palmLength);
+      sipWrist.x -= .028;
+      sipWrist.z += .003;
+    }
 
     for (let i = 0; i<limbs.length; i++) {
       const limb = limbs[i], sign = limb.s;
       const phase = (state.phase+i*.5)%1;
       const support = .59;
-      let offset, lift = 0, pitch = 0;
+      let offset, footLift = 0, pitch = 0;
       if (phase <= support) {
         const t = phase/support;
         offset = (.5-t)*support*stride;
         pitch = -.13*(1-smoothstep(t,0,.25)) + .20*smoothstep(t,.70,1);
-        lift = 0;
       } else {
         const t = (phase-support)/(1-support);
         // Smooth acceleration through toe-off and a quiet heel-first landing.
         const step = t*t*(3-2*t);
         offset = (step-.5)*support*stride;
-        lift = .091*Math.pow(Math.sin(Math.PI*t),1.3);
+        footLift = .091*Math.pow(Math.sin(Math.PI*t),1.3);
         pitch = .20*(1-t)-.13*t+.12*Math.sin(Math.PI*t);
       }
       const sidestep = .008*Math.sin(phase*tau)*moving;
@@ -256,7 +278,7 @@ function createMotion(root, skin) {
       const slot = clamp(25+angle*100,0,59.999);
       const lo = Math.floor(slot);
       const soleHeight = lerp(limb.sole[lo],limb.sole[lo+1],slot-lo)+.0009;
-      limb.ankle.set(sign*(.112+sidestep), soleHeight + lift*legWeight, i===0 ? .006 : -.018)
+      limb.ankle.set(sign*(.112+sidestep), soleHeight + footLift*legWeight, i===0 ? .006 : -.018)
         .addScaledVector(direction, offset);
       limb.sitAnkle.set(sign*.132, .103, .321 + .018*i);
       limb.ankle.lerp(limb.sitAnkle, sit);
@@ -276,6 +298,11 @@ function createMotion(root, skin) {
           target.set(-.198,lerp(1.086,seatHeight+.35,sit),.304);
           limb.wrist.lerp(target,state.hold);
         }
+        if(sip>0){
+          limb.wrist.lerp(sipWrist,lift);
+          // Bring the glass around the chin on the way up and down.
+          limb.wrist.z+=.080*Math.sin(Math.PI*lift);
+        }
         if (state.reach>.001) {
           target.set(-.205,lerp(1.06,seatHeight+.40,sit),.495);
           if (options.reachTarget?.isVector3) {
@@ -287,13 +314,17 @@ function createMotion(root, skin) {
         }
         engaged = Math.max(state.reach,state.hold);
       }
-      solve(limb.arm,limb.wrist,limb.elbowPole);
+      elbowGuide.copy(limb.elbowPole);
+      if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
+      solve(limb.arm,limb.wrist,elbowGuide);
       // An unoccupied hand follows the forearm with the knuckles below the wrist.
       limb.wristDirection.set(sign*.11,-.95,.22)
         .lerp(target.set(sign*.04,-.23,.97),Math.max(sit*.82,engaged)).normalize();
+      if(i===0 && sip>0)limb.wristDirection.lerp(sipFingers,lift).normalize();
       aim(limb.hand,limb.middle,limb.wristDirection);
       for (const f of limb.fingers) {
-        const flex = lerp(.37,.85,state.hold*(i===0 ? 1 : 0))*(1-.44*state.reach);
+        const relaxed = lerp(.37,.85,state.hold*(i===0 ? 1 : 0))*(1-.44*state.reach);
+        const flex = i===0 ? lerp(relaxed,1.18,clamp(options.grip||0,0,1)*state.reach) : relaxed;
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
       }
     }
@@ -324,8 +355,14 @@ function createMotion(root, skin) {
     limb.middle.getWorldPosition(target);
     return result.lerp(target,.72);
   }
+  function getCupPose(position,rotation) {
+    getHandPosition(position);
+    cupAxis.copy(right).applyQuaternion(rootQ);
+    position.addScaledVector(cupAxis,cupOffset);
+    rotation.setFromAxisAngle(cupAxis,cupTilt);
+  }
   update(0, {});
-  return {root,update,getHandPosition,state};
+  return {root,update,getHandPosition,getCupPose,state};
 }
 
 export async function createAri() {

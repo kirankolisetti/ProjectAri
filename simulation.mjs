@@ -194,7 +194,7 @@ export class ApartmentSimulation {
     return true;
   }
 
-  followHand(hand) {
+  followHand(hand, orientation) {
     if (!validPoint(hand)) return;
     const cup = this.tumbler;
     const shoulder = { x: this.player.x, y: this.player.y + 1.30, z: this.player.z };
@@ -204,6 +204,7 @@ export class ApartmentSimulation {
     cup.z = shoulder.z + (hand.z - shoulder.z) * t;
     cup.vx = cup.vy = cup.vz = 0;
     this.cupBody.position.set(cup.x, cup.y, cup.z);
+    if (orientation) this.cupBody.quaternion.copy(orientation);
   }
 
   drop(hand, velocity = { x: 0, y: 0, z: 0 }) {

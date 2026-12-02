@@ -56,6 +56,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(64px,8.4vw,13
 .hud-icon:hover, .action-prompt:hover { background: #172215; }
 .action-prompt { position: absolute; left: 50%; bottom: max(34px,env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 9px; border: 1px solid #ffffff46; border-radius: 5px; padding: 8px 15px 8px 8px; font-size: 14px; font-weight: 560; }
 .action-prompt kbd { font-family: var(--sans); color: var(--ink); background: var(--cream); padding: 5px 8px; border-radius: 2px; }
+.drink-prompt { bottom: calc(max(34px,env(safe-area-inset-bottom)) + 49px); }
 .toast { position: absolute; left: 50%; top: max(20px,env(safe-area-inset-top)); transform: translateX(-50%); border-radius: 4px; padding: 9px 12px; font-size: 13px; line-height: 1.4; text-align: center; }
 .stick, .touch-view { display: none; }
 .paused-screen { display: grid; place-items: center; background: #11180ee3; background: linear-gradient(135deg,#121911ba,#1b2119e8); backdrop-filter: blur(5px); }
@@ -96,6 +97,7 @@ dialog *:focus-visible { outline: 2px solid #475b35; outline-offset: 3px; }
   .touch-view { display: inline-grid; top: auto; bottom: max(26px,env(safe-area-inset-bottom)); }
   .action-prompt { bottom: max(84px,env(safe-area-inset-bottom)); left: auto; right: max(20px,env(safe-area-inset-right)); transform: none; padding: 13px 16px; max-width: 57vw; }
   .action-prompt kbd { display: none; }
+  .drink-prompt { bottom: calc(max(84px,env(safe-area-inset-bottom)) + 62px); }
 }
 @media (max-width:600px) {
   .title-photo { background-position: 61% center; }

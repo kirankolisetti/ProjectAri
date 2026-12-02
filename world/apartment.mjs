@@ -100,7 +100,7 @@ export function buildApartment(ctx) {
     }
     const collider=solid(id,5,1.075,z,leafLength,2.15,.047)
     const closed=-openingDirection*Math.PI/2, opened=openingDirection*.035
-    let angle=opened,goal=opened
+    let angle=opened,goal=opened,angularSpeed=0
     function pose(a){
       pivot.rotation.y=a
       collider.x=5+Math.cos(a)*leafLength/2
@@ -108,15 +108,28 @@ export function buildApartment(ctx) {
       collider.yaw=a
     }
     pose(angle)
-    const point={id,x:4.96,z,radius:1.18, retreat:from=>({x:from.x<5?4.63:6.18,z}), getTarget:()=>({x:5+Math.cos(angle)*(leafLength-.08),y:1,z:hingeZ-Math.sin(angle)*(leafLength-.08)}),kind:'toggle',label:on=>(on?'Close ':'Open ')+title.toLowerCase(),initial:true,onChange:on=>{goal=on?opened:closed}}
+    function gripSide(from){
+      return Math.sin(angle)*(from.x-5)+Math.cos(angle)*(from.z-hingeZ)<0 ? -1 : 1
+    }
+    function getTarget(side=gripSide(sim.player)){
+      // The palm surrounds the room-facing half of the selected 3.3 cm knob.
+      // Keep its local face fixed, even as the moving door passes the player.
+      const across=side*.086,along=leafLength-.08
+      return {x:5+Math.cos(angle)*along+Math.sin(angle)*across,y:1,
+        z:hingeZ-Math.sin(angle)*along+Math.cos(angle)*across}
+    }
+    const point={id,x:4.96,z,radius:1.18,gripSide,getTarget,retreat:from=>({x:from.x<5?4.63:6.18,z}),
+      kind:'toggle',label:on=>(on?'Close ':'Open ')+title.toLowerCase(),initial:true,
+      onChange:on=>{goal=on?opened:closed;angularSpeed=0}}
     action(point)
     updates.push(dt=>{
       if(Math.abs(goal-angle)<.002) return
-      const delta=Math.sign(goal-angle)*Math.min(Math.abs(goal-angle),dt*2.4), next=angle+delta
+      angularSpeed=Math.min(2.4,angularSpeed+dt*5)
+      const delta=Math.sign(goal-angle)*Math.min(Math.abs(goal-angle),dt*angularSpeed), next=angle+delta
       const dx=sim.player.x-5,dz=sim.player.z-hingeZ
       const along=dx*Math.cos(next)-dz*Math.sin(next), side=dx*Math.sin(next)+dz*Math.cos(next)
       // Stop a swinging leaf at Ari's body, then continue once he steps clear.
-      if(Math.abs(side)<.27 && along>-.15 && along<leafLength+.2) return
+      if(Math.abs(side)<.27 && along>-.15 && along<leafLength+.2){angularSpeed=0;return}
       angle=next;pose(angle)
     })
   }

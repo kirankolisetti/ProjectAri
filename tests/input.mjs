@@ -1,4 +1,5 @@
-// Run with Node 22.15+ using node tests/input.mjs. The game, DOM event
+// Run with Node 22.15+ using node tests/input.mjs. Set DOOR_TEST_HZ to
+// 30, 60 (default) or 120 to repeat the door and cup measurements. The game, DOM event
 // handlers, character rig, animation, geometry and simulation are production
 // modules. Drawing, image decode, device events and the frame clock run locally.
 import assert from 'node:assert/strict';
@@ -84,8 +85,8 @@ function press(key, held) {
   held ? keys.add(key) : keys.delete(key);
 }
 function tap(key) { press(key, true); press(key, false); }
-function ticks(frames) {
-  for (let i = 0; i < frames; i++) { now += 1000 / 60; nextFrame(now); }
+function ticks(frames, hz = 60) {
+  for (let i = 0; i < frames; i++) { now += 1000 / hz; nextFrame(now); }
 }
 function walk(x, z) {
   // Drive the four production key bindings using position feedback from the
@@ -110,17 +111,83 @@ function expectAction(id) {
   assert.ok(ui('prompt-text') && !element('interact').hidden, id + ' prompt is displayed');
 }
 
+const handBones = drawnScene.getObjectByName('Skin').skeleton.bones;
+const gripBone = name => handBones.find(bone => bone.name.replace(/^mixamorig:?/, '') === name);
+const palm = new T.Vector3(), finger = new T.Vector3();
+function grip() {
+  gripBone('RightHand').getWorldPosition(palm);
+  gripBone('RightHandMiddle1').getWorldPosition(finger);
+  return palm.lerp(finger,.72);
+}
+
 function assertDoorPose(name, open) {
   const leaf = drawnScene.getObjectByName(name + ' hinged leaf');
   assert.ok(leaf, name + ' 3D leaf missing');
   const angle = Math.abs(leaf.rotation.y);
   assert.ok(open ? angle < .05 : Math.abs(angle - Math.PI/2) < .02, name + ' leaf obstructed at ' + angle.toFixed(2) + ' radians with Ari at ' + [player().x, player().z]);
 }
+// Independently measure the actual visible knob and the same palm point used
+// for tumbler pickup. Lock the near-side mesh at actuation, including while the
+// leaf turns, so passing the hand through the door to the other knob cannot pass.
+const doorHz = Number(process.env.DOOR_TEST_HZ || 60);
+assert.ok([30, 60, 120].includes(doorHz), 'DOOR_TEST_HZ must be 30, 60 or 120');
+function cycleDoor(id, name, open, side) {
+  expectAction(id);
+  assert.equal(snap().actions[id], !open);
+  const leaf = drawnScene.getObjectByName(name + ' hinged leaf');
+  const knobs = leaf.getObjectsByProperty('name', 'Door knob');
+  assert.equal(knobs.length, 2);
+  const knobPosition = new T.Vector3(), startKnob = new T.Vector3();
+  let contactFrame, knob, initialGap, gap100ms, maxGap = 0, travel = 0;
+  let recoveryX;
+  const checkRecovery = id === 'bed-door' && open && side === 'hall';
+  tap('KeyE');
+  for (let frame = 0; frame < 4 * doorHz; frame++) {
+    ticks(1, doorHz);
+    if (contactFrame === undefined && snap().actions[id] === open) {
+      contactFrame = frame;
+      const p = player(), stance = new T.Vector3(p.x, 1, p.z);
+      knob = knobs.reduce((a, b) =>
+        a.getWorldPosition(knobPosition).distanceToSquared(stance) <
+        b.getWorldPosition(knobPosition).distanceToSquared(stance) ? a : b);
+      knob.getWorldPosition(startKnob);
+      initialGap = grip().distanceTo(startKnob);
+    }
+    if (contactFrame === undefined) continue;
+    const elapsed = frame - contactFrame;
+    if (elapsed <= doorHz * 7 / 30) {
+      knob.getWorldPosition(knobPosition);
+      const gap = grip().distanceTo(knobPosition);
+      maxGap = Math.max(maxGap, gap);
+      if (elapsed === doorHz / 10) gap100ms = gap;
+      if (elapsed === doorHz * 7 / 30) travel = startKnob.distanceTo(knobPosition);
+    }
+    // Ask for ordinary movement just after the short grip, while the door
+    // continues opening. Do not wait for the door's automatic retreat to end.
+    if (checkRecovery && elapsed === doorHz * .3) {
+      recoveryX = player().x;
+      press('KeyA', true);
+    }
+    if (checkRecovery && elapsed === doorHz * .5) {
+      press('KeyA', false);
+      assert.ok(player().x < recoveryX - .08, 'Manual steering did not resume after releasing the knob');
+    }
+  }
+  const label = name + ', ' + side + ' ' + (open ? 'open' : 'close');
+  assert.notEqual(contactFrame, undefined, 'Failed to actuate ' + label);
+  assertDoorPose(name, open);
+  const cm = value => (value * 100).toFixed(1);
+  console.log(label + ': palm to knob center at actuation/+100ms/max(0–233ms) ' +
+    [initialGap, gap100ms, maxGap].map(cm).join('/') + ' cm, knob travel ' + cm(travel) + ' cm');
+  assert.ok(travel > .04, 'Knob must actually move during grip: ' + label);
+  // Door knob radii are 3.2–3.4 cm. The palm marker must remain within
+  // the knob radius plus 1.5 cm. This proxy measures attachment, not finger deformation.
+  assert.ok(maxGap <= .049, 'Palm lost the moving near-side knob: ' + label + ' ' + cm(maxGap) + ' cm');
+}
 function cycleFromInside(id, name, z) {
   for (const isOpen of [false,true]) {
     walk(5.80,z);
-    useToggle(id,isOpen);
-    assertDoorPose(name,isOpen);
+    cycleDoor(id, name, isOpen, 'room');
     assert.ok(player().x > 5.20,'Door action kept Ari on the original room side');
   }
 }
@@ -161,13 +228,16 @@ walk(3.94,1.28); useToggle('television',true);
 console.log('PASS E toggles living-room fan and television');
 walk(4.39,3.35);
 expectAction('bed-door');
-tap('KeyE'); ticks(230);
-assert.equal(snap().actions['bed-door'], false, 'Close bedroom door using E');
-assertDoorPose('Bedroom door',false);
-expectAction('bed-door');
-tap('KeyE'); ticks(230);
-assert.equal(snap().actions['bed-door'], true, 'Reopen bedroom door using E');
-assertDoorPose('Bedroom door',true);
+const openLeaf = drawnScene.getObjectByName('Bedroom door hinged leaf');
+const startAngle = openLeaf.rotation.y, startX = player().x;
+tap('KeyE'); ticks(1);
+press('KeyA', true); ticks(18); press('KeyA', false); ticks(100);
+assert.equal(snap().actions['bed-door'], true, 'Steering away cancels the approach before contact');
+assert.equal(openLeaf.rotation.y, startAngle, 'Cancelled reach should leave the leaf still');
+assert.ok(player().x < startX - .12, 'Steering away immediately returns manual movement');
+walk(4.39,3.35);
+cycleDoor('bed-door', 'Bedroom door', false, 'hall');
+cycleDoor('bed-door', 'Bedroom door', true, 'hall');
 walk(5.68,3.35); assert.equal(snap().room,'bedroom');
 walk(5.50,2.45); useToggle('bed-fan',false);
 walk(5.90,1.92); expectAction('bed'); tap('KeyE'); ticks(135);
@@ -179,8 +249,8 @@ walk(5.77,3.35); cycleFromInside('bed-door','Bedroom door',3.35); walk(4.45,3.35
 console.log('PASS E closes/reopens bedroom door from both sides, physical leaf angle and passage verified');
 
 walk(4.42,5.55);
-useToggle('bath-door',false); assertDoorPose('Bathroom door',false);
-useToggle('bath-door',true); assertDoorPose('Bathroom door',true);
+cycleDoor('bath-door', 'Bathroom door', false, 'hall');
+cycleDoor('bath-door', 'Bathroom door', true, 'hall');
 walk(5.70,5.55); assert.equal(snap().room,'bathroom');
 walk(6.23,5.41); useToggle('basin-tap',true);
 walk(7.42,5.58); walk(8.37,5.51); useToggle('shower',true);
@@ -191,14 +261,6 @@ walk(3.15,5.65); walk(3.16,6.43); walk(1.66,6.44);
 expectAction('tumbler'); tap('KeyE');
 const cupVisual = drawnScene.getObjectByName('Steel water tumbler');
 const initialCup = cupVisual.position.clone();
-const handBones = drawnScene.getObjectByName('Skin').skeleton.bones;
-const gripBone = name => handBones.find(bone => bone.name.replace(/^mixamorig:?/, '') === name);
-const palm = new T.Vector3(), finger = new T.Vector3();
-function grip() {
-  gripBone('RightHand').getWorldPosition(palm);
-  gripBone('RightHandMiddle1').getWorldPosition(finger);
-  return palm.lerp(finger,.72);
-}
 let grabDistance = Infinity;
 for (let i = 0; i < 220; i++) {
   const wasHeld = snap().held; ticks(1);
@@ -271,3 +333,123 @@ assert.ok(Math.hypot(player().x-beforePadWalk.x,player().z-beforePadWalk.z)<.005
 pad.axes[0]=.75; ticks(40); pad.axes[0]=0; ticks(25);
 assert.ok(Math.hypot(player().x-beforePadWalk.x,player().z-beforePadWalk.z)>.30,'Left stick moves Ari');
 console.log('PASS Synthetic standard gamepad left stick/dead zone, A interaction, Y camera and Menu pause/resume');
+
+// Exercise the held object through the production inputs and scene, including
+// the fitted character's lower lip and the world-space rim of the steel cup.
+const face = drawnScene.getObjectByName('AriFeatures');
+const lowerLip = new T.Vector3(), axis = new T.Vector3(), toLip = new T.Vector3();
+const cupHz = doorHz;
+function rimToLip() {
+  face.updateWorldMatrix(true, false);
+  // In the browser the renderer updates the SkinnedMesh inverse bind matrix.
+  face.updateMatrixWorld(true);
+  face.getVertexPosition(1442, lowerLip).applyMatrix4(face.matrixWorld);
+  axis.set(0,1,0).applyQuaternion(cupVisual.quaternion);
+  toLip.copy(lowerLip).sub(cupVisual.position).addScaledVector(axis, -.059);
+  const planeDistance = toLip.dot(axis);
+  const radialDistance = toLip.addScaledVector(axis, -planeDistance).length();
+  return Math.hypot(planeDistance, radialDistance - .038);
+}
+function assertSip(start, interrupt = false) {
+  const carry = cupVisual.position.clone();
+  let contactFrames = 0, closest = Infinity, peakTilt = 0, peakHeight = 0, starts = 0;
+  let raised = false;
+  start();
+  for (let i = 0; i < cupHz*2.4; i++) {
+    ticks(1, cupHz);
+    const s = snap();
+    assert.ok(s.held, 'Drinking must retain the same steel tumbler');
+    if (s.sip > .1 && !raised) { raised = true; starts++; }
+    if (s.sip < .05) raised = false;
+    const gap = rimToLip(), tilt = Math.acos(T.MathUtils.clamp(axis.y,-1,1));
+    closest = Math.min(closest, gap);
+    peakTilt = Math.max(peakTilt, tilt);
+    peakHeight = Math.max(peakHeight, cupVisual.position.y - carry.y);
+    assert.ok(grip().distanceTo(cupVisual.position) < .045, 'Hand clipped away from the held cup');
+    if (gap < .025 && tilt > .35) contactFrames++;
+    if (interrupt && i === Math.floor(cupHz*.44)) {
+      tap('KeyE');
+      event(window,'keydown',{code:'KeyF',key:'f',repeat:true});
+      tap('Escape'); assert.equal(snap().state,'paused');
+      const pausedSip = snap().sip, pausedCup = cupVisual.position.clone();
+      ticks(cupHz*.5,cupHz);
+      assert.equal(snap().sip,pausedSip);
+      assert.ok(cupVisual.position.distanceTo(pausedCup) < 1e-6, 'Pause advanced the drink pose');
+      tap('Escape');
+    }
+  }
+  assert.equal(starts,1,'One activation should raise the cup exactly once');
+  assert.ok(contactFrames >= cupHz*.10,'Cup rim did not stay at the lower lip with a drinking tilt. Closest ' + closest);
+  assert.ok(peakHeight > .20, 'Cup never rose out of its carry position');
+  assert.equal(snap().sip,0, 'Sip must finish in the carry state');
+  assert.ok(cupVisual.position.distanceTo(carry) < .055, 'Cup failed to return to normal carry');
+  assert.ok(axis.y > .99,'Cup did not come upright after drinking');
+  return {closestCm:+(closest*100).toFixed(2),peakDegrees:+T.MathUtils.radToDeg(peakTilt).toFixed(1),
+    lipContactMs:Math.round(contactFrames*1000/cupHz),riseCm:+(peakHeight*100).toFixed(1)};
+}
+function checkSetDown(id, top, xRange, zRange, start) {
+  assert.equal(snap().action, id);
+  assert.match(ui('prompt-text'), /put.*tumbler/i);
+  start();
+  let release = null;
+  for(let i=0;i<cupHz*4;i++){
+    ticks(1,cupHz);
+    if(!snap().held && !release) release = cupVisual.position.clone();
+  }
+  assert.ok(release, id + ' did not release');
+  const onSurface = p => p.x > xRange[0]+.038 && p.x < xRange[1]-.038 &&
+    p.z > zRange[0]+.038 && p.z < zRange[1]-.038 && Math.abs(p.y - top - .059) < .022;
+  assert.ok(onSurface(release),id + ' released above or beyond its support: ' + release.toArray());
+  assert.ok(onSurface(cupVisual.position), id + ' failed to settle on real furniture');
+  assert.ok(release.distanceTo(cupVisual.position) < .03, id + ' slid or jumped after release');
+  const atRest = cupVisual.position.clone();
+  ticks(cupHz,cupHz);
+  assert.ok(atRest.distanceTo(cupVisual.position) < .001,'Placed cup did not settle');
+  assert.ok(axis.set(0,1,0).applyQuaternion(cupVisual.quaternion).y > .99,'Placed tumbler fell over');
+  console.log('PASS ' +id+ ' released at '+release.y.toFixed(3)+' m, settled bottom at '+(cupVisual.position.y-.059).toFixed(3)+' m');
+}
+
+tap('Escape'); element('reset').dispatchEvent(new Event('click')); ticks(3);
+event(canvas,'pointerdown',{pointerId:2,clientX:0,clientY:0,button:0});
+event(canvas,'pointermove',{pointerId:2,clientX:90,clientY:0});
+event(canvas,'pointerup',{pointerId:2});
+tap('KeyF'); ticks(6);
+assert.ok(!snap().held && snap().sip === 0, 'Empty-hand drink input must do nothing');
+walk(3.15,5.65); walk(3.16,6.43); walk(1.66,6.44);
+expectAction('tumbler'); tap('KeyE'); ticks(150);
+walk(2.70,6.42);
+const keyboardSip = assertSip(()=>tap('KeyF'),true);
+const padSip = assertSip(()=>button(2,true)); button(2,false);
+const touchSip = assertSip(()=>element('drink').dispatchEvent(new Event('click')));
+console.log('PASS sip and recover through F, held Xbox X and the on-screen Drink button',
+  JSON.stringify({keyboardSip,padSip,touchSip}));
+
+const beforeMovingSip = player();
+press('KeyD', true); tap('KeyF');
+let movingLipGap = 0, movingSamples = 0;
+for (let frame = 0; frame < cupHz; frame++) {
+  ticks(1, cupHz);
+  if (snap().sip >= .999 && player().speed > .25) {
+    movingLipGap = Math.max(movingLipGap, rimToLip());
+    movingSamples++;
+  }
+}
+press('KeyD', false); ticks(cupHz, cupHz);
+assert.ok(movingSamples >= .2*cupHz && movingLipGap < .025,
+  'Cup lost lip contact in motion: ' + movingLipGap + ' m across ' + movingSamples + ' frames');
+assert.ok(player().x > beforeMovingSip.x + .4 && snap().held && snap().sip === 0,
+  'Ari must complete a sip and retain the tumbler while walking');
+console.log('PASS walking sip, maximum rim-to-lip gap at full tilt '+(100*movingLipGap).toFixed(2)+' cm');
+
+walk(2.70,6.42);
+walk(2.70,4.43); walk(1.34,4.43);
+checkSetDown('place-dining',.760,[.87,1.73],[4.73,6.21],()=>tap('KeyE'));
+expectAction('tumbler'); tap('KeyE'); ticks(180); assert.ok(snap().held,'Repick placed dining cup');
+walk(2.70,4.43); walk(2.70,6.42); walk(3.65,6.44); walk(3.65,7.52);
+walk(3.05,8.42); walk(3.05,8.98);
+checkSetDown('place-kitchen',.900,[.10,4.9],[9.285,9.935],()=>{button(0,true);button(0,false)});
+expectAction('tumbler'); tap('KeyE'); ticks(180); assert.ok(snap().held,'Repick placed kitchen cup');
+tap('KeyF'); ticks(18); assert.ok(snap().sip > 0);
+tap('Escape'); element('reset').dispatchEvent(new Event('click')); ticks(140);
+assert.ok(!snap().held && snap().sip===0,'Reset mid-sip must clear the occupied hand');
+assert.ok(initialCup.distanceTo(cupVisual.position)<.03,'Reset must return the tumbler to the original table');

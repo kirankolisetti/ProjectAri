@@ -5,7 +5,8 @@ async function runSmokeTest() {
   const status = document.getElementById('qa-status');
   const details = document.getElementById('qa-result');
   const started = performance.now();
-  const result = {suite: 'apartment-smoke-v1', status: 'running', checks: []};
+  const testTumbler = new URLSearchParams(location.search).get('scenario') === 'tumbler';
+  const result = {suite: testTumbler ? 'apartment-tumbler-v1' : 'apartment-smoke-v1', status: 'running', checks: []};
   window.projectAriSmoke = result;
   let stage = 'Load the apartment';
   let failure;
@@ -45,7 +46,75 @@ async function runSmokeTest() {
     const key = code === 'Escape' ? code : code.slice(3).toLowerCase();
     window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {key, code, bubbles: true, cancelable: true}));
   }
-  function escape() { key('Escape', true); key('Escape', false); }
+  function tap(code) { key(code, true); key(code, false); }
+  function escape() { tap('Escape'); }
+
+  async function tumblerRoute(start, moved) {
+    // The opening W walk gives the world-space forward vector for this camera.
+    const length = distance(start, moved), fx = (moved.x - start.x) / length, fz = (moved.z - start.z) / length;
+    const heldKeys = new Set();
+    function setKey(code, down) {
+      if (heldKeys.has(code) === down) return;
+      key(code, down);
+      if (down) heldKeys.add(code); else heldKeys.delete(code);
+    }
+    async function walk(x, z) {
+      try {
+        await until(() => {
+          const p = snap().player;
+          if (Math.hypot(x - p.x, z - p.z) < .10 && p.speed < .15) return true;
+          const dx = x - p.x - Math.sign(p.vx) * p.vx ** 2 / 17;
+          const dz = z - p.z - Math.sign(p.vz) * p.vz ** 2 / 17;
+          const forward = dx * fx + dz * fz, right = -dx * fz + dz * fx;
+          setKey('KeyW', forward > .05); setKey('KeyS', forward < -.05);
+          setKey('KeyD', right > .05); setKey('KeyA', right < -.05);
+        }, 8000, 'Could not walk to (' + x + ', ' + z + ') in 8 seconds.');
+      } finally {
+        for (const code of heldKeys) setKey(code, false);
+      }
+    }
+    async function interactWith(id) {
+      await until(() => snap().action === id && !document.getElementById('interact').hidden,
+        4000, 'Expected interaction ' + id + ' at this position.');
+      tap('KeyE');
+    }
+    const carrying = () => snap().held && !document.getElementById('drink').hidden;
+    const metres = value => Number(value.toFixed(3));
+
+    stage = 'Walk to the dining table and pick up the tumbler'; update();
+    await walk(3.15, 5.65); await walk(3.16, 6.43); await walk(1.66, 6.44);
+    await interactWith('tumbler');
+    await until(carrying, 5000, 'E did not complete the pickup.');
+    passed('Pick up the steel tumbler with E', {room: snap().room});
+
+    stage = 'Carry the tumbler, drink and return to idle'; update();
+    await walk(2.70, 6.42);
+    const carry = snap().tumblerHeight;
+    tap('KeyF');
+    const peak = await until(() => { const s = snap(); return s.held && s.sip >= .98 && s; },
+      5000, 'F did not raise the held tumbler for a drink.');
+    await until(() => !snap().sipping && carrying(), 5000, 'The drinking animation did not recover.');
+    const recovered = snap().tumblerHeight;
+    expect(peak.tumblerHeight - carry > .32 && Math.abs(recovered - carry) < .07,
+      'The cup must rise at least 0.32 m and return within 0.07 m of its carry height.');
+    passed('Drink with F and return the cup to carry', {riseM: metres(peak.tumblerHeight - carry), returnErrorM: metres(Math.abs(recovered - carry))});
+
+    stage = 'Set the tumbler on the dining table'; update();
+    await walk(2.70, 4.43); await walk(1.34, 4.43);
+    await interactWith('place-dining');
+    const release = await until(() => { const s = snap(); return !s.held && s; }, 5000, 'E did not release the cup on the table.');
+    await until(() => snap().action === 'tumbler', 4000, 'The placed tumbler did not become available for pickup.');
+    const rest = snap().tumblerHeight;
+    await delay(350);
+    expect(Math.abs(rest - .819) < .02 && Math.abs(snap().tumblerHeight - rest) < .003,
+      'The released cup did not settle on the dining tabletop.');
+    passed('Place the tumbler on the table and settle', {releaseHeightM: metres(release.tumblerHeight), restingHeightM: metres(rest)});
+
+    stage = 'Pick up the placed tumbler'; update();
+    await interactWith('tumbler');
+    await until(carrying, 5000, 'E could not pick up the placed tumbler.');
+    passed('Pick up the tumbler again');
+  }
   function onError(event) {
     if (event.target?.tagName === 'SCRIPT') failure = new Error('Script could not load: ' + event.target.src);
     else if (event.message) failure = new Error(event.message);
@@ -83,6 +152,7 @@ async function runSmokeTest() {
     escape();
     expect(snap().state === 'playing', 'Escape did not resume gameplay.');
     passed('Escape resumes gameplay');
+    if (testTumbler) await tumblerRoute(start, moved.player);
     result.status = 'passed';
   } catch (error) {
     result.message = String(error?.message || error);

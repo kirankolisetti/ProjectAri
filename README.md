@@ -16,10 +16,11 @@ After restoring the model, run `python3 tools/pack.py`, then open the generated 
 | Look | Drag the view or turn with Left / Right | Right stick |
 | Walk briskly | Hold Shift | Hold left bumper |
 | Interact or stand up | E or click the action prompt | A |
+| Drink while holding the tumbler | F or click Drink | X |
 | Change camera | C | Y |
 | Pause / resume | Escape | Menu |
 
-Touch devices have an on-screen movement stick, drag-to-look and contextual action button. To try a short routine, walk to the far end of the dining table and pick up the steel tumbler. Carry it to the kitchen and release it over a surface. Ari can also sit on the sofa or bed, switch on the television, operate the taps and shower, open and close both interior doors, and control the fans and bedside lamp.
+Touch devices have an on-screen movement stick, drag-to-look and contextual action buttons. Try picking up the steel tumbler at the dining table. Walk into the hall and take a sip. At the open end of the dining table or the clear section of kitchen counter, use **Put tumbler on…** to set it down upright. Elsewhere, **Release steel tumbler** drops it. Ari can also sit on the sofa or bed, switch on the television, operate the taps and shower, open and close both interior doors, and control the fans and bedside lamp. [Safehouse movement study](docs/jason-safehouse-interactions.md)
 
 ## Source
 

@@ -15,7 +15,7 @@ photos.push({
   src: './assets/ari-reference.jpg',
 });
 
-export function setupUI({ start, pause, resume, reset, interact, cycleView }) {
+export function setupUI({ start, pause, resume, reset, interact, drink, cycleView }) {
   const get = id => document.getElementById(id);
   const canvas = get('view');
   const title = get('title-screen');
@@ -27,6 +27,7 @@ export function setupUI({ start, pause, resume, reset, interact, cycleView }) {
   const detail = get('gallery-detail');
   const action = get('interact');
   const actionText = get('prompt-text');
+  const drinkButton = get('drink');
   const toastBox = get('toast');
   const stick = get('stick');
   const stickCap = get('stick-cap');
@@ -145,6 +146,7 @@ export function setupUI({ start, pause, resume, reset, interact, cycleView }) {
   get('reset').addEventListener('click', () => reset());
   get('touch-view').addEventListener('click', () => cycleView());
   action.addEventListener('click', () => interact());
+  drinkButton.addEventListener('click', () => drink());
 
   function updateStick(event) {
     if (event.pointerId !== stickPointer) return;
@@ -194,6 +196,9 @@ export function setupUI({ start, pause, resume, reset, interact, cycleView }) {
     room(name) {
       const label = get('room-name');
       if (label.textContent !== name) label.textContent = name;
+    },
+    drinkPrompt(available) {
+      if (drinkButton.hidden !== !available) drinkButton.hidden = !available;
     },
     prompt(text) {
       const label = text || '';

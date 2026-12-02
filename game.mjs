@@ -11,16 +11,18 @@ import {createKit} from './world/kit.mjs'
 import {createRenderer,lightApartment,batchRoomMeshes} from './world/rendering.mjs'
 
 const canvas=document.querySelector('#view'), keys=new Set()
-const ui=setupUI({start:()=>play(),pause:()=>pause(),resume:()=>play(),reset:()=>restart(),interact:()=>interact(),cycleView:()=>cycleView()})
+const ui=setupUI({start:()=>play(),pause:()=>pause(),resume:()=>play(),reset:()=>restart(),interact:()=>interact(),drink:()=>drink(),cycleView:()=>cycleView()})
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
 let renderer,display,ari,kit,sim,cupMesh,floorReflection,state='loading'
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
 let seat,seatAmount=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
 const actions=[],updates=[],pHand=new T.Vector3(),reach=new T.Vector3()
+const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
 const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
 let cameraDistance=2.3, cameraFresh=true
-const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyC','Escape'])
+const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyC','Escape'])
 const ignoreFurniture=[]
 const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 const clamp=T.MathUtils.clamp
@@ -44,6 +46,7 @@ function restart(){
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
   for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on)}
   seat=null;gesture=null;task=null;seatAmount=0;standingUp=false
+  sipTime=null;sipAmount=0
   firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraFresh=true
   ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
   state='paused';play()
@@ -66,6 +69,7 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Escape')pause()
   if(e.code==='KeyC')cycleView()
   if(e.code==='KeyE')interact()
+  if(e.code==='KeyF')drink()
 })
 window.addEventListener('keyup',e=>keys.delete(e.code))
 window.addEventListener('blur',()=>{releaseInputs();pause()})
@@ -89,7 +93,7 @@ function padInput(dt){
   const buttons=pad.buttons.map(b=>b.pressed),press=i=>buttons[i]&&!downButtons[i]
   if(!document.querySelector('dialog[open]')){
     if(press(9)){if(state==='playing')pause();else if(state==='paused'||state==='ready')play()}
-    else if(state==='playing'){if(press(0))interact();if(press(3))cycleView()}
+    else if(state==='playing'){if(press(0))interact();if(press(2))drink();if(press(3))cycleView()}
     else if(state==='ready'&&press(0))play()
   }
   downButtons=buttons
@@ -109,8 +113,32 @@ function visibleFromPlayer(a){
   return sim.castSegment(from,to,0,{ignoreIds:[...ignoreFurniture,a.id]})>.92
 }
 const cupAction={id:'tumbler',kind:'cup',radius:1.06,label:'Pick up steel tumbler',x:0,z:0,getTarget:()=>sim.tumbler}
+// Clear landing spots away from the dining plant, sink cutout, stove and jars.
+const cupPlaces=[
+  {id:'place-dining',kind:'place',label:'Put tumbler on dining table',support:'dining-table',x:1.34,z:4.85,approach:{x:1.34,z:4.43}},
+  {id:'place-kitchen',kind:'place',label:'Put tumbler on kitchen counter',support:'kitchen-sink-cabinet',x:3.05,z:9.39,approach:{x:3.05,z:8.98}}
+]
+const dropCup={id:'release',label:'Release steel tumbler',kind:'drop'}
+function canPlaceCup(a){
+  const p=sim.player,from={x:p.x,y:p.y+1.30,z:p.z}
+  return a.target && Math.hypot(p.x-a.approach.x,p.z-a.approach.z)<.53 &&
+    sim.castSegment(from,a.target,.025,{filter:'blocksProps'})>.999 && clearWay(p,a.approach)
+}
+function releaseAtSurface(a,dt){
+  const cup=sim.tumbler,target=a.target
+  if(Math.hypot(cup.x-target.x,cup.z-target.z)<.028 && Math.abs(cup.y-target.y)<.0035){
+    return sim.drop(cupCenter)
+  }
+  // Lower the actual grip onto the support before restoring rigid-body gravity.
+  // IK is solved at the wrist; the palm lies slightly farther along the hand.
+  const gain=1-Math.exp(-12*dt)
+  reach.x+=clamp(target.x-cup.x,-.025,.025)*gain
+  reach.y+=clamp(target.y-cup.y,-.035,.035)*gain
+  reach.z+=clamp(target.z-cup.z,-.025,.025)*gain
+  return false
+}
 function nearest(){
-  if(sim.tumbler.held)return {id:'release',label:'Release steel tumbler',kind:'drop'}
+  if(sim.tumbler.held)return cupPlaces.find(canPlaceCup)||dropCup
   cupAction.x=sim.tumbler.x;cupAction.z=sim.tumbler.z
   let best=null,score=Infinity
   for(const a of [...actions,cupAction]){
@@ -151,7 +179,7 @@ function findStance(a){
   let best=null,cost=Infinity
   const preferredAngle=Math.atan2(p.z-t.z,p.x-t.x)
   for(const offset of [0,.30,-.30,.60,-.60,.95,-.95,1.35,-1.35,1.8,-1.8,2.4,-2.4,Math.PI]){
-    for(const r of [.45,.53,.61]){
+    for(const r of a.gripSide?[.37,.42]:[.45,.53,.61]){
       const x=t.x+r*Math.cos(preferredAngle+offset),z=t.z+r*Math.sin(preferredAngle+offset)
       const d=Math.hypot(x-p.x,z-p.z)+.05*Math.abs(offset)
       if(d<cost&&clearStance(x,z)&&clearWay(p,{x,z})){best={x,z};cost=d}
@@ -159,8 +187,11 @@ function findStance(a){
   }
   return best
 }
+function drink(){
+  if(state==='playing' && sim.tumbler.held && sipTime===null && !task && !gesture)sipTime=0
+}
 function interact(){
-  if(state!=='playing' || task || gesture)return
+  if(state!=='playing' || task || gesture || sipTime!==null)return
   if(seat){
     if(!standingUp){standingUp=true;ui.prompt('')}
     return
@@ -176,7 +207,7 @@ function interact(){
 function beginContact(a,origin){
   if(a.kind==='seat'){seat=a;standingUp=false;seatAmount=0;return}
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
-  gesture={a,time:0,applied:false,retreat:a.retreat?.(origin)}
+  gesture={a,time:0,applied:false,gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
 }
 function move(dt,pad){
   const p=sim.player
@@ -196,12 +227,13 @@ function move(dt,pad){
     else if(task.age>4.1){task=null;ui.toast('Move closer and try again');dx=dz=0}
     else{const gain=Math.min(.88,d*4);dx=gain*ox/d;dz=gain*oz/d;run=false}
   }
-  const locked=Boolean(seat||gesture)
+  const locked=Boolean(seat||gesture&&!gesture.releasedAt)
   ari.getHandPosition(pHand);sim.advance(dt,{x:dx,z:dz,run,locked,hand:pHand})
   turnVelocity=0
+  if(gesture?.gripSide&&!gesture.releasedAt)reach.copy(gesture.a.getTarget(gesture.gripSide))
   if(seat)face(seat.seat.yaw,dt)
   else if(task?.retreat){const t=targetOf(task.a);face(Math.atan2(t.x-p.x,t.z-p.z),dt)}
-  else if(gesture)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
+  else if(gesture&&!gesture.releasedAt)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
   else if(firstPerson)face(yaw+Math.PI,dt)
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
   let y=p.y,xx=p.x,zz=p.z
@@ -215,30 +247,54 @@ function move(dt,pad){
   if(gesture){
     gesture.time+=dt
     const t=gesture.time
-    reachAmount=T.MathUtils.smoothstep(t,.02,.40)*(1-T.MathUtils.smoothstep(t,.63,1.03))
+    reachAmount=T.MathUtils.smoothstep(t,.02,.40)
+    if(gesture.releasedAt)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.releasedAt,0,.20)
+    else if(gesture.a.kind==='place'){
+      if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.04,.40)
+    }else if(!gesture.gripSide)reachAmount*=1-T.MathUtils.smoothstep(t,.63,1.03)
+  }
+  if(sipTime!==null){
+    sipTime+=dt
+    sipAmount=T.MathUtils.smoothstep(sipTime,0,.65)*(1-T.MathUtils.smoothstep(sipTime,.95,1.65))
+    if(sipTime>=1.65){sipTime=null;sipAmount=0}
   }
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
+  const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(pHand.distanceTo(reach),.035,.095)) : 0
   ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
-    reach:reachAmount,reachTarget:gesture?reach:undefined,turnRate:turnVelocity})
+    reach:reachAmount,reachTarget:gesture?reach:undefined,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   ari.getHandPosition(pHand)
-  if(gesture && !gesture.applied && gesture.time>=.52){
+  if(sim.tumbler.held){
+    ari.getCupPose(cupCenter,cupRotation)
+    sim.followHand(cupCenter,cupRotation)
+  }
+  if(gesture && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || pHand.distanceTo(reach)<.035)){
     const a=gesture.a
+    let applied=true
     if(a.kind==='cup'){
       if(!sim.pickup(pHand,.16))ui.toast('Move to the open side of the tumbler')
-    }else{a.on=!a.on;a.onChange?.(a.on)}
-    gesture.applied=true
+    }else if(a.kind==='place'){applied=releaseAtSurface(a,dt)}
+    else{a.on=!a.on;a.onChange?.(a.on)}
+    if(applied){gesture.applied=true;gesture.latchTime=gesture.time}
   }
-  if(gesture?.retreat && gesture.time>=.74){
+  if(gesture?.retreat && gesture.applied && !gesture.releasedAt && gesture.time-gesture.latchTime>=.25){
     const route=approachRoute(gesture.retreat)
     if(route)task={a:gesture.a,route,age:0,retreat:true}
+    // Keep the last contact point while the arm withdraws and the feet step clear.
+    gesture.releasedAt=gesture.time
+  }else if(gesture?.releasedAt && gesture.time-gesture.releasedAt>=.30){
     gesture=null
-  }else if(gesture?.time>=1.06)gesture=null
-  if(sim.tumbler.held)sim.followHand(pHand)
+  }else if(gesture?.gripSide && !gesture.applied && gesture.time>=1.3){
+    ui.toast('Step closer to the door knob');gesture=null
+  }else if(gesture?.a.kind==='place'){
+    if(gesture.applied && gesture.time-gesture.latchTime>=.42)gesture=null
+    else if(!gesture.applied && gesture.time>=1.4){gesture=null;ui.toast('Step closer to the clear edge')}
+  }else if(!gesture?.gripSide && gesture?.time>=1.06)gesture=null
   const cup=sim.tumbler
   cupMesh.position.set(cup.x,cup.y,cup.z);cupMesh.quaternion.copy(cup.quaternion)
   ui.room(roomAt(xx,zz).name)
-  candidate=!(task||gesture||seat)?nearest():null
+  candidate=!task && !gesture && !seat && sipTime===null ? nearest():null
   ui.prompt(seat&&!standingUp?'Stand up':candidate?label(candidate):'')
+  ui.drinkPrompt(sim.tumbler.held && !task && !gesture && sipTime===null)
 }
 function positionCamera(dt){
   const pos=ari.root.position, sit=seatAmount
@@ -298,6 +354,10 @@ async function boot(){
   floorReflection=createFloorReflection(T,scene,kit.tile(0xe5d7bf,.60))
   lightApartment(scene);batchRoomMeshes(scene)
   sim.spawnTumbler(tumblerSpawn)
+  for(const place of cupPlaces){
+    const support=sim.boxes.find(b=>b.id===place.support)
+    if(support)place.target={x:place.x,y:support.y+support.h/2+sim.tumbler.height/2,z:place.z}
+  }
   const profile=[[.001,-.058],[.030,-.058],[.031,-.055],[.037,.052],[.038,.056],[.038,.059],[.036,.059],[.035,.054],[.029,-.051],[.001,-.051]]
   const cupGeo=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),44)
   cupMesh=new T.Mesh(cupGeo,kit.m.steel);cupMesh.name='Steel water tumbler';cupMesh.castShadow=cupMesh.receiveShadow=true;scene.add(cupMesh);cupMesh.position.copy(tumblerSpawn)
@@ -311,7 +371,7 @@ async function boot(){
   state='ready';ui.ready();requestAnimationFrame(frame)
   if(new URLSearchParams(location.search).has('qa') || document.documentElement?.hasAttribute('data-qa-runner')){
     window.apartmentQA={snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),
-      seat:seat?.id,seatAmount,action:candidate?.id,held:sim.tumbler.held,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
+      seat:seat?.id,seatAmount,action:candidate?.id,held:sim.tumbler.held,sip:sipAmount,sipping:sipTime!==null,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
       renderCalls:renderer.info.render.calls,actions:Object.fromEntries(actions.map(a=>[a.id,a.on])),tumblerHeight:sim.tumbler.y})}
   }
 }
