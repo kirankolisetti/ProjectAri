@@ -1,3 +1,4 @@
+import { runHandlingTour } from './handling-tour.mjs';
 import { runPostureTour } from './posture-tour.mjs';
 // This runner uses the same game, WebGL context and controls as the play page.
 runSmokeTest();
@@ -7,7 +8,7 @@ async function runSmokeTest() {
   const details = document.getElementById('qa-result');
   const started = performance.now();
   const scenario = new URLSearchParams(location.search).get('scenario');
-  const suite = {apartment:'apartment-tour-v1',tumbler:'apartment-tumbler-v1',posture:'apartment-posture-v1'}[scenario] || 'apartment-smoke-v1';
+  const suite = {handling:'household-handling-v1',apartment:'apartment-tour-v1',tumbler:'apartment-tumbler-v1',posture:'apartment-posture-v1'}[scenario] || 'apartment-smoke-v1';
   const result = {suite, status: 'running', checks: []};
   window.projectAriSmoke = result;
   let stage = 'Load the apartment';
@@ -72,17 +73,20 @@ async function runSmokeTest() {
           setKey('KeyW', forward > .05); setKey('KeyS', forward < -.05);
           setKey('KeyD', right > .05); setKey('KeyA', right < -.05);
         }, 8000, 'Could not walk to (' + x + ', ' + z + ') in 8 seconds.');
+      } catch(error) {
+        throw new Error(error.message+' Last player position '+JSON.stringify(snap().player)+', loose objects '+JSON.stringify(snap().items));
       } finally {
         for (const code of heldKeys) setKey(code, false);
       }
     }
     async function interactWith(id) {
       await until(() => snap().action === id && !document.getElementById('interact').hidden,
-        4000, 'Expected interaction ' + id + ' at this position.');
+        4000, 'Expected '+id+' at '+JSON.stringify(snap().player)+'; available '+snap().action+'; object '+JSON.stringify(snap().items?.[id]));
       tap('KeyE');
     }
     const carrying = () => snap().held && !document.getElementById('drink').hidden;
     const metres = value => Number(value.toFixed(3));
+    if(scenario==='handling'){await runHandlingTour({walk,interactWith,tap,key,until,delay,snap,record,stage:name=>{stage=name;update();}});return;}
     if(scenario==='posture') {
       await runPostureTour({walk,interactWith,tap,key,until,delay,snap,record,stage:name=>{stage=name;update();}});
       return;
@@ -218,7 +222,7 @@ async function runSmokeTest() {
     escape();
     expect(snap().state === 'playing', 'Escape did not resume gameplay.');
     passed('Escape resumes gameplay');
-    if (['tumbler','apartment','posture'].includes(scenario)) await apartmentRoute(start, moved.player);
+    if (['tumbler','apartment','posture','handling'].includes(scenario)) await apartmentRoute(start, moved.player);
     result.status = 'passed';
   } catch (error) {
     result.message = String(error?.message || error);

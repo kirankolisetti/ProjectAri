@@ -1,5 +1,6 @@
+import {createSeatSupport, upholsteryGeometry} from './soft-seats.mjs';
 // Furniture dimensions use metres. Photos sampled from the supplied Hyderabad flat references.
-export function buildLiving({THREE: T, kit, scene, solid, action}) {
+export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
   const {box, cyl, group, mat, rod, shadow, m} = kit;
   const loader = new T.TextureLoader();
   const photographed = (file, repeatX, repeatY, roughness = .78, bumpScale = 0) => {
@@ -136,6 +137,16 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
       box(g,'Timber leg',x*width/2,y+height/2,z*depth/2,thick,height,thick,material,.003);
   }
 
+  const sofaSupport=createSeatSupport('sofa'), bedSupport=createSeatSupport('bed');
+  function foamCollider(id,x,z,width,length,top,support) {
+    // Retain the navigation envelope; separate contact tiles follow the soft top.
+    for(let i=0;i<5;i++)for(let j=0;j<7;j++){
+      const w=width/5,d=length/7;
+      const tile=simulation.addBox({id:id+'-foam-'+i+'-'+j, x:x+(i-2)*w,z:z+(j-3)*d,
+        y:top-.075,w,h:.15,d,blocksPlayer:false,blocksCamera:false});
+      support.addCollider(tile,top);
+    }
+  }
   const sofa = local(root,'Three-seat indigo sofa',.565,2.42,Math.PI*.5);
   legs(sofa,0,2.04,.63,.15,walnut,.065);
   box(sofa,'Lower upholstered rail',0,.23,-.012,2.37,.255,.816,blue,.045);
@@ -148,16 +159,25 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
     const seat=cushion(sofa,'Separate seat cushion',.691,.162,.675,7,blue,welt);
     seat.position.set(x,.402,.052);
     const back=cushion(sofa,'Sloped back cushion',.702,.194,.542,5.4,blue,welt);
-    back.position.set(x,.69,-.236);back.rotation.x=-1.73;
+    back.position.set(x,.69,-.078);back.rotation.x=-1.73;
+    for(const [pad,type,w,h,d,n] of [[seat,'top',.691,.162,.675,7],[back,'back',.702,.194,.542,5.4]]){
+      const cover=pad.getObjectByName('Upholstered cover');
+      cover.geometry.dispose();cover.geometry=upholsteryGeometry(w,h,d,n);
+      for(const part of pad.children)sofaSupport.bind(part,type);
+    }
   }
   for(const side of [-1,1]){
     const p=cushion(sofa,'Loose linen throw pillow',.408,.135,.396,3.5,flax,pearl);
     p.position.set(side*.812,.625,-.029); p.rotation.set(-1.9,side*.12,side*.09,'YXZ');
   }
   shadow(root,.60,2.42,1.2,2.65,.009,.28);
-  solid('sofa',.565,.42,2.42,.90,.84,2.42);
+  const sofaHull=solid('sofa',.565,.42,2.42,.90,.84,2.42);
+  sofaHull.blocksProps=false;
+  foamCollider('sofa',.617,2.42,.675,2.05,.483,sofaSupport);
+  for(const sign of [-1,1])simulation.addBox({id:'sofa-arm-'+sign,x:.57,y:.47,z:2.42+sign*1.115,w:.85,h:.43,d:.18,blocksPlayer:false});
+  simulation.addBox({id:'sofa-back',x:.24,y:.57,z:2.42,w:.23,h:.65,d:2.30,blocksPlayer:false});
   action({id:'sofa',kind:'seat',label:'Sit on sofa',x:1.27,z:2.69,radius:.82,
-    seatHeight:.48,seat:{x:.90,z:2.69,yaw:Math.PI/2},approach:{x:1.36,z:2.69}});
+    support:sofaSupport,seatHeight:.48,seat:{x:.90,z:2.69,yaw:Math.PI/2},approach:{x:1.286,z:2.69}});
 
   const coffee=local(root,'Sheesham coffee table',1.98,2.41,Math.PI/2);
   box(coffee,'Varnished top',0,.404,0,1.17,.044,.563,walnut,.009);
@@ -167,10 +187,6 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   box(coffee,'Back apron',0,.354,-.24,1.10,.058,.026,walnut);
   lowBasket(coffee,-.28,.138,0,.39,.145,.365);
   [0,1,2].forEach(i=>book(coffee,.285,.139+i*.028,-.002,.295,.206,i,.025-i*.035));
-  const remote=group(coffee,'TV remote',.09,.431,-.027);remote.rotation.y=-.19;
-  box(remote,'Rubber body',0,.009,0,.154,.019,.043,m.black,.006);
-  for(let i=0;i<5;i++)for(let j=0;j<3;j++)
-    box(remote,'Rubber remote key',-.036+i*.014,.019,(j-1)*.01,.006,.0017,.005,i===0&&j===0?mat(0x925046):mat(0x73736a),.001);
   shadow(root,1.98,2.41,.80,1.38,.009,.22);
   solid('coffee-table',1.98,.213,2.41,.563,.426,1.17);
 
@@ -258,7 +274,8 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   box(bed,'Headboard crest',0,.947,-1.007,1.63,.111,.075,walnut,.006);
   for(const side of [-1,1])box(bed,'Headboard post',side*.77,.499,-1.006,.078,.994,.075,walnut,.005);
   for(let i=-4;i<=4;i++)box(bed,'Slatted headboard',i*.154,.652,-1.005,.081,.502,.052,walnut,.004);
-  box(bed,'Mattress',0,.436,0,1.54,.227,1.97,pearl,.047);
+  const mattress=materialMesh(bed,'Mattress',upholsteryGeometry(1.54,.227,1.97,27),pearl);
+  mattress.position.y=.436;bedSupport.bind(mattress);
   const gridX=52, gridZ=62, positions=[],uv=[],indices=[];
   for(let j=0;j<=gridZ;j++)for(let i=0;i<=gridX;i++){
     const x=(i/gridX-.5)*2.07,z=(j/gridZ-.5)*2.26+.067;
@@ -274,16 +291,17 @@ export function buildLiving({THREE: T, kit, scene, solid, action}) {
   }
   const drape=new T.BufferGeometry();drape.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   drape.setAttribute('uv',new T.Float32BufferAttribute(uv,2));drape.setIndex(indices);drape.computeVertexNormals();
-  quilt.side=T.DoubleSide;materialMesh(bed,'Draped botanical cotton bedspread',drape,quilt);
+  quilt.side=T.DoubleSide;bedSupport.bind(materialMesh(bed,'Draped botanical cotton bedspread',drape,quilt));
   const sage=kit.fabric(0x969b7a);
   for(const side of [-1,1]){
     const p=cushion(bed,'Sage pillow',.675,.144,.407,3.2,sage,pearl);
     p.position.set(side*.365,.631,-.696);p.rotation.y=side*-.035;p.rotation.x=.08;
   }
   shadow(root,7.03,1.21,1.89,2.30,.009,.25);
-  solid('bed',7.03,.282,1.21,1.60,.564,2.05);
+  const bedHull=solid('bed',7.03,.282,1.21,1.60,.564,2.05);
+  bedHull.blocksProps=false;foamCollider('bed',7.03,1.21,1.54,1.97,.557,bedSupport);
   action({id:'bed',kind:'seat',label:'Sit on bed',x:6.03,z:1.88,radius:.86,
-    seatHeight:.56,seat:{x:6.25,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
+    support:bedSupport,seatHeight:.56,seat:{x:6.295,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
 
   const stand=local(root,'Bedside cabinet',5.90,.48);
   legs(stand,0,.42,.37,.08,walnut,.035);

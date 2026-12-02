@@ -51,6 +51,8 @@ function accessor(values,type,size,timeline=false) {
 }
 
 const smooth=(t,a,b)=>T.MathUtils.smoothstep(t,a,b);
+const {createSeatSupport}=await import('../world/soft-seats.mjs');
+const sofaSupport=createSeatSupport('sofa');
 const floorTarget=new T.Vector3(-.075,.092,.332);
 const clips=[
   {name:'Standing and blinking',duration:4,options:()=>({})},
@@ -60,8 +62,10 @@ const clips=[
   })},
   {name:'Sit on the sofa and stand',duration:4.4,options:t=>{
     const seated=Math.max(0,Math.min(1,(t-.23)*1.17,(3.91-t)*.98));
-    return {seated,seatHeight:.48,plantForSeat:seated>0,
-      riseLoad:smooth(t,2.66,2.90)*(1-smooth(t,2.96,3.38))};
+    const riseLoad=smooth(t,2.66,2.90)*(1-smooth(t,2.96,3.38));
+    sofaSupport.advance(1/60,seated,riseLoad);
+    return {seated,seatHeight:.48,plantForSeat:seated>0,riseLoad,
+      compression:sofaSupport.compression,recline:sofaSupport.recline};
   }},
   {name:'Carry, sip and lower the tumbler',duration:4,options:t=>({
     holding:true,sip:smooth(t,1.05,1.9)*(1-smooth(t,2.5,3.35))

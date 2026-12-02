@@ -197,7 +197,8 @@ export function setupUI({ start, pause, resume, reset, interact, drink, cycleVie
       const label = get('room-name');
       if (label.textContent !== name) label.textContent = name;
     },
-    drinkPrompt(available) {
+    drinkPrompt(available,label='Drink') {
+      const caption=drinkButton.querySelector('span');if(available&&caption.textContent!==label)caption.textContent=label;
       if (drinkButton.hidden !== !available) drinkButton.hidden = !available;
     },
     prompt(text) {

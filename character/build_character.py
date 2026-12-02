@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
-from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_jaw, fit_neck_and_shoulders, portrait_chart, scalp_hair, surface_material, tessellate)
+from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_finger_weights, fit_jaw, fit_neck_and_shoulders, portrait_chart, scalp_hair, surface_material, tessellate)
 
 COMP = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}
 SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -314,6 +314,7 @@ def main():
         ('Charcoal cotton twill',(64,63,63),.88),('Turned trouser hems',(56,56,56),.94)]]
     add_fabric_maps(out,assets/'ari-reference.jpg')
     attrs,faces=tessellate(stock,stock.j['meshes'][0]['primitives'][0])
+    fit_finger_weights(attrs,stock)
     fit_jaw(attrs,faces)
     fit_neck_and_shoulders(attrs,faces)
     p=attrs['POSITION']

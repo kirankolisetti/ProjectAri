@@ -4,6 +4,8 @@ import {createAri,measureTumblerGrip} from './character/ari.js'
 import {ApartmentSimulation} from './simulation.mjs'
 import {roomAt,spawn,tumblerSpawn,buildApartment} from './world/apartment.mjs'
 import {buildLiving} from './world/living.mjs'
+import {measureHouseholdGrip,fingerSections,measureFingerSections} from './character/grip-measure.mjs'
+import {createHandling} from './world/handling.mjs'
 import {buildWetrooms} from './world/wetrooms.mjs'
 import {bakeIndirect} from './world/indirect.mjs'
 import {createFloorReflection} from './world/floor-reflection.mjs'
@@ -13,18 +15,24 @@ import {createRenderer,lightApartment,batchRoomMeshes} from './world/rendering.m
 const canvas=document.querySelector('#view'), keys=new Set()
 const ui=setupUI({start:()=>play(),pause:()=>pause(),resume:()=>play(),reset:()=>restart(),interact:()=>interact(),drink:()=>drink(),cycleView:()=>cycleView()})
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
-let renderer,display,ari,kit,sim,cupMesh,floorReflection,state='loading'
+let renderer,display,ari,kit,sim,handling,cupMesh,floorReflection,state='loading'
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
 let seat,seatAmount=0,seatAlignedTime=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let selectedAction=null
 let riseTime=0,prepareRise=false
 let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
-const actions=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
+const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
+let riseMeasurement=null
+let lastCupContact=null
+const cupPick={grasp:'tumbler',sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(),rotation:new T.Quaternion(),amount:0,closure:0}
+const cupUp=new T.Vector3(),cupFront=new T.Vector3(),cupSide=new T.Vector3(), cupBasis=new T.Matrix4()
+const cupLatchRotation=new T.Quaternion(),carryRotation=new T.Quaternion(),shoulderForCup=new T.Vector3()
 const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
 let cameraDistance=2.3, cameraOffset=0, cameraFresh=true
 const shoulderAngles=[.65,-.65,1.17,-1.17,1.75,-1.75,2.35,-2.35,Math.PI]
-const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyC','Escape'])
+const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ','KeyC','Escape'])
 const ignoreFurniture=[]
 const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 const clamp=T.MathUtils.clamp
@@ -49,11 +57,18 @@ function restart(){
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
   for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on,true)}
   seat=null;gesture=null;task=null;seatAmount=0;standingUp=false;prepareRise=false;riseTime=0
-  sipTime=null;sipAmount=0
+  sipTime=null;sipAmount=0;lastCupContact=null;riseMeasurement=null
+  for(const a of supports)a.support.reset();
+  handling.reset();selectedAction=null;
   firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraOffset=0;cameraFresh=true
   ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
   ari.reset();turnVelocity=0;clock=0;candidate=null
   state='paused';play()
+}
+function toggleTVFromRemote(){
+  const {x,z}=sim.player;
+  if(roomAt(x,z).id!=='living'){ui.toast('The TV is in the living room');return;}
+  const tv=actions.find(a=>a.id==='television');tv.on=!tv.on;tv.onChange(tv.on);
 }
 function cycleView(){
   if(state!=='playing')return
@@ -72,6 +87,7 @@ window.addEventListener('keydown',e=>{
   if(e.repeat)return
   if(e.code==='Escape')pause()
   if(e.code==='KeyC')cycleView()
+  if(e.code==='KeyQ')nearest(true)
   if(e.code==='KeyE')interact()
   if(e.code==='KeyF')drink()
 })
@@ -97,7 +113,7 @@ function padInput(dt){
   const buttons=pad.buttons.map(b=>b.pressed),press=i=>buttons[i]&&!downButtons[i]
   if(!document.querySelector('dialog[open]')){
     if(press(9)){if(state==='playing')pause();else if(state==='paused'||state==='ready')play()}
-    else if(state==='playing'){if(press(0))interact();if(press(2))drink();if(press(3))cycleView()}
+    else if(state==='playing'){if(press(0))interact();if(press(5))nearest(true);if(press(2))drink();if(press(3))cycleView()}
     else if(state==='ready'&&press(0))play()
   }
   downButtons=buttons
@@ -110,7 +126,7 @@ function targetOf(a){
   return a.getTarget?.()||a.reachTarget||a.target||a.reach||{x:a.x,y:1.04,z:a.z}
 }
 function visibleFromPlayer(a){
-  if(a.kind==='cup')return roomAt(a.x,a.z).id===roomAt(sim.player.x,sim.player.z).id
+  if(a.kind==='cup'||a.kind==='item')return roomAt(a.x,a.z).id===roomAt(sim.player.x,sim.player.z).id
   const p=sim.player,t=targetOf(a)
   if(!a.getTarget && roomAt(a.x,a.z).id!==roomAt(p.x,p.z).id)return false
   const from={x:p.x,y:p.y+1.19,z:p.z},to={x:t.x,y:t.y??1.04,z:t.z}
@@ -141,21 +157,32 @@ function releaseAtSurface(a,dt){
   reach.z+=clamp(target.z-cup.z,-.025,.025)*gain
   return false
 }
-function nearest(){
+function nearest(cycle=false){
+  if(handling.props.held){
+    const seatAction=actions.find(a=>a.kind==='seat'&&Math.hypot(a.x-sim.player.x,a.z-sim.player.z)<a.radius*.77&&visibleFromPlayer(a))
+    return seatAction&&handling.props.held.sockets.length===1?seatAction:handling.landing(sim.player)
+  }
   const held=sim.tumbler.held
   const landing=held&&cupPlaces.find(canPlaceCup)
   if(landing)return landing
   cupAction.x=sim.tumbler.x;cupAction.z=sim.tumbler.z
-  let best=null,score=Infinity
-  for(const a of [...actions,cupAction]){
+  const choices=[]
+  for(const a of [...actions,cupAction,...handling.picks]){
     if(held&&!a.gripSide&&a.kind!=='seat')continue
     const p=sim.player,dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz)
     if(d>a.radius||!visibleFromPlayer(a))continue
     const front=d>.01?(dx*Math.sin(bodyYaw)+dz*Math.cos(bodyYaw))/d:1
     const cost=d/a.radius+(1-front)*.12
-    if(cost<score){score=cost;best=a}
+    choices.push({a,cost})
   }
-  return best||(held?dropCup:null)
+  choices.sort((a,b)=>a.cost-b.cost)
+  if(cycle&&choices.length>1){
+    const old=choices.findIndex(x=>x.a.id===(selectedAction??choices[0].a.id))
+    selectedAction=choices[(old+1)%choices.length].a.id
+  }
+  const chosen=choices.find(x=>x.a.id===selectedAction)
+  if(!chosen)selectedAction=null
+  return chosen?.a||choices[0]?.a||(held?dropCup:null)
 }
 function clearStance(x,z){
   return !sim.querySolid({x,y:sim.player.y+.17,z},sim.player.radius,1.50)
@@ -182,11 +209,12 @@ function approachRoute(goal){
 }
 function findStance(a){
   if(a.approach)return a.approach
+  const gripStance=handling.stance(sim.player,a,clearStance);if(gripStance)return gripStance
   const p=sim.player,t=targetOf(a)
   let best=null,cost=Infinity
   const preferredAngle=Math.atan2(p.z-t.z,p.x-t.x)
   for(const offset of [0,.30,-.30,.60,-.60,.95,-.95,1.35,-1.35,1.8,-1.8,2.4,-2.4,Math.PI]){
-    for(const r of a.gripSide?[.37,.42]:[.45,.53,.61]){
+    for(const r of a.kind==='cup'&&t.y<.30?[.33,.38,.43]:a.gripSide?[.37,.42]:[.45,.53,.61]){
       const x=t.x+r*Math.cos(preferredAngle+offset),z=t.z+r*Math.sin(preferredAngle+offset)
       const d=Math.hypot(x-p.x,z-p.z)+.05*Math.abs(offset)
       if(d<cost&&clearStance(x,z)&&clearWay(p,{x,z})){best={x,z};cost=d}
@@ -195,15 +223,17 @@ function findStance(a){
   return best
 }
 function drink(){
+  if(state==='playing'&&handling?.props.held&&!task&&!gesture&&(!seat||seatAmount===1&&!standingUp)){handling.use();return}
   if(state==='playing' && sim.tumbler.held && sipTime===null && !task && !gesture && (!seat||seatAmount===1&&!standingUp))sipTime=0
 }
 function interact(){
-  if(state!=='playing' || task || gesture || sipTime!==null)return
+  if(state!=='playing' || task || gesture || sipTime!==null||handling.using)return
   if(seat){
-    if(!standingUp){standingUp=true;prepareRise=seatAmount===1;riseTime=0;ui.prompt('')}
+    if(!standingUp){standingUp=true;prepareRise=seatAmount===1;riseTime=0;riseMeasurement={start:clock,lift:null};ui.prompt('')}
     return
   }
   const a=nearest();if(!a)return
+  if(a.kind==='drop-item'){handling.drop(sim.player);return}
   if(a.kind==='drop'){
     ari.getCupPose(cupCenter,cupRotation);sim.drop(cupCenter,{x:sim.player.vx,y:-.06,z:sim.player.vz});return
   }
@@ -222,6 +252,7 @@ function move(dt,pad){
   let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+ui.touch.z+pad.z
   const manual=Math.hypot(x,z)>.09
   yaw+=dt*1.88*(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))
+  if(manual)selectedAction=null
   if(manual&&task)task=null
   if(manual&&gesture&&!gesture.applied)gesture=null
   const cos=Math.cos(yaw),sin=Math.sin(yaw)
@@ -234,8 +265,12 @@ function move(dt,pad){
     else if(task.age>4.1){task=null;ui.toast('Move closer and try again');dx=dz=0}
     else{const gain=Math.min(.88,d*4);dx=gain*ox/d;dz=gain*oz/d;run=false}
   }
+  const carried=handling.props.held
+  if(carried?.id==='box'){dx*=.64;dz*=.64;run=false}
   const locked=Boolean(seat||gesture&&!gesture.releasedAt)
   ari.getCupPose(cupCenter,cupRotation);sim.advance(dt,{x:dx,z:dz,run,locked,hand:cupCenter})
+  handling.props.sync()
+  if(gesture?.a.kind==='item' && !gesture.applied)reach.copy(targetOf(gesture.a))
   turnVelocity=0
   if(gesture?.gripSide&&!gesture.releasedAt)reach.copy(gesture.a.getTarget(gesture.gripSide))
   if(seat)face(seat.seat.yaw,dt)
@@ -254,10 +289,12 @@ function move(dt,pad){
       riseLoad=T.MathUtils.smoothstep(riseTime,0,.24)*(1-T.MathUtils.smoothstep(riseTime,.30,.72))
     if((!prepareRise || riseTime>=.24) && (standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit))
       seatAmount=clamp(seatAmount+dt*(standingUp?-.98:1.17),0,1)
+    if(standingUp && prepareRise && seatAmount<1 && riseMeasurement?.lift===null)riseMeasurement.lift=clock;
     const t=seatAmount*seatAmount*(3-2*seatAmount)
     xx=T.MathUtils.lerp(p.x,seat.seat.x,t);zz=T.MathUtils.lerp(p.z,seat.seat.z,t)
     if(standingUp&&seatAmount===0){seat=null;standingUp=false}
   }
+  for(const a of supports)a.support.advance(dt,seat===a?seatAmount:0,seat===a?riseLoad:0);
   let reachAmount=0
   if(gesture){
     gesture.time+=dt
@@ -266,7 +303,7 @@ function move(dt,pad){
     if(gesture.releasedAt)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.releasedAt,0,.20)
     else if(gesture.a.kind==='place'){
       if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.04,.40)
-    }else if(gesture.a.kind==='cup'){
+    }else if(['cup','item','put'].includes(gesture.a.kind)){
       if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.09,.48)
     }else if(!gesture.gripSide)reachAmount*=1-T.MathUtils.smoothstep(t,.63,1.03)
   }
@@ -278,19 +315,46 @@ function move(dt,pad){
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
   ari.getHandPosition(actingPalm,gesture?.leftHand)
   const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(actingPalm.distanceTo(reach),.035,.095)) : 0
-  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
+  let objectGrip=handling.prepare(dt,ari,gesture,seatAmount,p.speed)
+  const takingCup=gesture?.a.kind==='cup'&&!gesture.applied
+  if(takingCup){
+    cupPick.position.copy(sim.tumbler)
+    cupUp.set(0,1,0).applyQuaternion(sim.tumbler.quaternion)
+    shoulderForCup.set(-.18,.99,.03).applyMatrix4(ari.root.matrixWorld)
+    cupFront.copy(cupPick.position).sub(shoulderForCup)
+    cupFront.addScaledVector(cupUp,-cupUp.dot(cupFront))
+    if(cupFront.lengthSq()<.01)cupFront.set(Math.cos(bodyYaw),0,-Math.sin(bodyYaw)).cross(cupUp)
+    cupFront.normalize().applyAxisAngle(cupUp,-.65);cupSide.crossVectors(cupUp,cupFront).normalize()
+    cupPick.rotation.setFromRotationMatrix(cupBasis.makeBasis(cupSide,cupUp,cupFront))
+    cupPick.amount=T.MathUtils.smoothstep(gesture.time,.08,.51)
+    cupPick.closure=T.MathUtils.smoothstep(gesture.time,.41,.72)
+    objectGrip=cupPick
+  }
+  const liftingCup=gesture?.a.kind==='cup'&&gesture.applied
+  if(liftingCup){
+    const t=T.MathUtils.smoothstep(gesture.time-gesture.latchTime,0,.46)
+    ari.root.getWorldQuaternion(carryRotation);carryRotation.slerpQuaternions(cupLatchRotation,carryRotation,t)
+  }
+  ari.update(dt,{objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
+  handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
   ari.getHandPosition(pHand)
   ari.getHandPosition(actingPalm,gesture?.leftHand)
   if(sim.tumbler.held){
     ari.getCupPose(cupCenter,cupRotation)
     sim.followHand(cupCenter,cupRotation)
   }
-  if(gesture && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || actingPalm.distanceTo(reach)<.035)){
+  if(gesture && !['item','put'].includes(gesture.a.kind) && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || actingPalm.distanceTo(reach)<.035)){
     const a=gesture.a
     let applied=true
     if(a.kind==='cup'){
-      applied=sim.pickup(pHand,.055)
+      ari.getObjectSocket(cupPick,0,cupCenter,cupRotation)
+      applied=cupPick.closure>.99&&sim.pickup(cupCenter,.010)
+      if(applied){
+        lastCupContact={socketMm:1000*cupCenter.distanceTo(cupPick.position),palmCm:100*pHand.distanceTo(cupPick.position),closure:cupPick.closure};
+        ari.state.hold=1;cupLatchRotation.copy(cupPick.rotation)
+        sim.followHand(cupCenter,cupLatchRotation)
+      }
     }else if(a.kind==='place'){applied=releaseAtSurface(a,dt)}
     else{a.on=!a.on;a.onChange?.(a.on)}
     if(applied){gesture.applied=true;gesture.latchTime=gesture.time}
@@ -307,6 +371,9 @@ function move(dt,pad){
   }else if(gesture?.a.kind==='place'){
     if(gesture.applied && gesture.time-gesture.latchTime>=.42)gesture=null
     else if(!gesture.applied && gesture.time>=1.4){gesture=null;ui.toast('Step closer to the clear edge')}
+  }else if(gesture?.a.kind==='item'||gesture?.a.kind==='put'){
+    if(gesture.applied && gesture.time-gesture.latchTime>.60)gesture=null
+    else if(!gesture.applied&&gesture.time>1.8){gesture=null;ui.toast('Step closer to the handle or edge')}
   }else if(gesture?.a.kind==='cup'){
     if(gesture.applied && gesture.time-gesture.latchTime>=.5)gesture=null
     else if(!gesture.applied && gesture.time>=1.30){gesture=null;ui.toast('Move to the open side of the tumbler')}
@@ -314,9 +381,10 @@ function move(dt,pad){
   const cup=sim.tumbler
   cupMesh.position.set(cup.x,cup.y,cup.z);cupMesh.quaternion.copy(cup.quaternion)
   ui.room(roomAt(xx,zz).name)
-  candidate=!task && !gesture && !seat && sipTime===null ? nearest():null
+  candidate=!task && !gesture && !seat && sipTime===null && !handling.using ? nearest():null
   ui.prompt(seat&&!standingUp&&sipTime===null?'Stand up':candidate?label(candidate):'')
-  ui.drinkPrompt(sim.tumbler.held && !task && !gesture && sipTime===null && (!seat||seatAmount===1&&!standingUp))
+  const useLabel=sim.tumbler.held?'Drink':handling.props.held?.spec.use
+  ui.drinkPrompt(Boolean(useLabel && !task && !gesture && sipTime===null && !handling.using && (!seat||seatAmount===1&&!standingUp)),useLabel)
 }
 // Try an offset shoulder angle when a wall or high chair blocks the requested view.
 // The input heading stays fixed so movement remains predictable at a doorway.
@@ -376,6 +444,7 @@ function positionCamera(dt){
   }
   camera.updateProjectionMatrix();cameraFresh=false
 }
+let observeRenderedPose;
 function frame(now){
   requestAnimationFrame(frame)
   const dt=clamp((now-(last||now))*.001,0,.25);last=now
@@ -395,6 +464,7 @@ function frame(now){
     move(step,pad)
   }
   positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
+  observeRenderedPose?.()
 }
 async function boot(){
   display=createRenderer(canvas);renderer=display.renderer;kit=createKit(T)
@@ -403,7 +473,9 @@ async function boot(){
     solid:(id,x,y,z,w,h,d)=>sim.addBox({id,x,y,z,w,h,d}),
     action:a=>{a.on=Boolean(a.initial);actions.push(a)}}
   buildApartment(ctx);buildLiving(ctx);buildWetrooms(ctx)
+  supports.push(...actions.filter(a=>a.support))
   for(const b of sim.boxes)if(!b.id.startsWith('wall-')&&!b.id.endsWith('-door')&&!b.id.endsWith('glazing')&&b.id!=='entry-closed')ignoreFurniture.push(b.id)
+  handling=createHandling(sim,scene,kit)
   bakeIndirect(scene,sim,T)
   floorReflection=createFloorReflection(T,scene,kit.tile(0xe5d7bf,.60))
   lightApartment(scene);batchRoomMeshes(scene)
@@ -431,15 +503,35 @@ async function boot(){
     const pos=new T.Vector3()
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
     const faceMesh=ari.root.getObjectByName('Skin')
-    window.apartmentQA={tumblerContact:()=>measureTumblerGrip(faceMesh,cupMesh.position,cupMesh.quaternion),pose:()=>({
+    const sections=fingerSections(faceMesh)
+    const blinkCycle={closed:-1,reopened:-1,peak:0};
+    observeRenderedPose=()=>{
+      const amount=faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink];
+      if(amount>.93){
+        if(blinkCycle.closed<=blinkCycle.reopened){blinkCycle.closed=clock;blinkCycle.peak=amount;}
+        blinkCycle.peak=Math.max(blinkCycle.peak,amount);
+      }else if(amount<.025&&blinkCycle.closed>blinkCycle.reopened)blinkCycle.reopened=clock;
+    };
+    window.apartmentQA={blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
+      const body=handling.props.entries.get(id).body;
+      const supported=sim.world.contacts.some(c=>(c.bi===body&&c.ni.y<-.3)||(c.bj===body&&c.ni.y>.3));
+      return {supported,asleep:body.sleepState===2,speed:body.velocity.length(),height:body.position.y,position:body.position.toArray()};
+    },itemReach:()=>{
+      const o=handling.props.held||gesture?.a.item;if(!o)return null;
+      return {id:o.id,time:gesture?.time,closure:handling.grip.closure,pickupGapsMm:o.pickupGapsMm,range:o.sockets.map((_,i)=>{
+        const hand=ari.getObjectSocket(handling.grip,i,new T.Vector3(),new T.Quaternion()),goal=handling.props.socket(o,i,new T.Vector3());
+        return {p:hand.toArray(),goal:goal.toArray(),mm:1000*hand.distanceTo(goal),clear:sim.castSegment(hand,goal,0,{filter:'blocksProps'})};
+      })};
+    },fingerWidths:()=>measureFingerSections(faceMesh,sections),surfaceTravel:id=>supports.find(a=>a.id===id)?.support.surfaceTravel(),
+    itemContact:()=>handling.props.held?measureHouseholdGrip(faceMesh,handling.props.held):[],tumblerContact:()=>measureTumblerGrip(faceMesh,cupMesh.position,cupMesh.quaternion),pose:()=>({
       time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
       blink:faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink],
       eyes:ari.getEyePosition(pos).toArray(),
       root:ari.root.position.toArray(),hips:joint('Hips'),neck:joint('Neck'),feet:[joint('RightFoot'),joint('LeftFoot')],
       leftKnee:joint('LeftLeg'),leftThigh:joint('LeftUpLeg'),palms:[ari.getHandPosition(pos).toArray(),ari.getHandPosition(pos,true).toArray()],
-      cup:[sim.tumbler.x,sim.tumbler.y,sim.tumbler.z]
+      riseMeasurement,cupContact:lastCupContact,cup:[sim.tumbler.x,sim.tumbler.y,sim.tumbler.z]
     }),snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),ariVisible:camera.layers.isEnabled(1),
-      seat:seat?.id,seatAmount,action:candidate?.id,busy:Boolean(task||gesture||standingUp),held:sim.tumbler.held,sip:sipAmount,sipping:sipTime!==null,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
+      item:handling.props.held?.id,usingItem:handling.using,items:Object.fromEntries([...handling.props.entries].map(([id,o])=>[id,o.mesh.position.toArray()])),seat:seat?.id,seatAmount,support:Object.fromEntries(supports.map(a=>[a.id,{compression:a.support.compression,recline:a.support.recline,backDepth:a.support.backDepth}])),action:candidate?.id,busy:Boolean(task||gesture||standingUp),held:sim.tumbler.held,sip:sipAmount,sipping:sipTime!==null,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
       renderCalls:renderer.info.render.calls,actions:Object.fromEntries(actions.map(a=>[a.id,a.on])),tumblerHeight:sim.tumbler.y})}
   }
 }

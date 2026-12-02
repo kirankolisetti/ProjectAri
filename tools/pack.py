@@ -145,6 +145,7 @@ def build():
     test_page = re.sub(r'<title>.*?</title>', '<title>ProjectAri · Browser smoke test</title>', test_page, count=1)
     write_standalone(OFFLINE, offline_html(runtime, index))
     runtime['browser-smoke.mjs'] = ROOT/'tests/browser-smoke.mjs'
+    runtime['handling-tour.mjs'] = ROOT/'tests/handling-tour.mjs'
     runtime['posture-tour.mjs'] = ROOT/'tests/posture-tour.mjs'
     write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
     for name, path in runtime.items():

@@ -573,16 +573,6 @@ function bathroomBasin(q,a){
   return lever;
 }
 
-function bucket(q,x,z,a,offset=.08) {
-  const {turned,group,mat,tube,rod,ring}=a;
-  const p=group(q,'Bucket and mug',x,offset,z),plastic=mat(0xa5a093,.49),pink=mat(0xd99595,.39);
-  turned(p,'Bath bucket',0,0,0,[[.106,0],[.115,.005],[.142,.238],[.147,.245],[.148,.255],[.139,.256],[.135,.249],[.109,.015],[0,.012]],plastic,1,1,40);
-  tube(p,'Plastic carry handle',[[-.139,.21,0],[-.135,.265,.016],[-.063,.348,.057],[.04,.351,.068],[.122,.291,.025],[.142,.212,0]],.006,plastic,18);
-  const mug=group(p,'Pink bath mug',.137,.184,.055);mug.rotation.z=-.42;
-  turned(mug,'Dipper cup',0,0,0,[[.047,0],[.05,.005],[.064,.105],[.062,.11],[.058,.108],[.046,.01],[0,.01]],pink,1,1,28);
-  tube(mug,'Dipper handle',[[-.058,.093,0],[-.091,.115,0],[-.096,.073,0],[-.066,.036,0]],.006,pink,12);
-}
-
 function buildBathroom(a,ctx){
   const {scene,solid,action}=ctx;
   const {group,box,mat,rod,tube,mesh,cyl,ring,turned,chrome,stainless,dark,slate,enamel}=a;
@@ -630,8 +620,7 @@ function buildBathroom(a,ctx){
   action({id:'shower',x:8.59,z:4.91,radius:1.18,kind:'toggle',initial:false,
     reachTarget:{x:8.513,y:.884,z:4.626},approach:{x:8.49,z:5.22,y:.08},
     label:on=>on?'Turn off the shower':'Run the shower',onChange:on=>{spray.visible=on;showerHandles[0].rotation.z=on?-.64:0;}});
-  bucket(scene,8.89,5.17,a);
-  solid('shower-bucket',8.89,.208,5.17,.3,.26,.29);
+
   const drain=group(scene,'Floor waste',8.91,.082,6.34);
   box(drain,'Drain plate',0,.002,0,.122,.005,.122,stainless,.003);
   cyl(drain,'Drain recess',0,.005,0,.045,.046,.004,dark);

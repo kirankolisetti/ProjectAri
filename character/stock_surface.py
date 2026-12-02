@@ -67,6 +67,21 @@ def subdivide(src, tri):
     return src, np.asarray(faces)
 
 
+def fit_finger_weights(attrs, stock):
+    """Keep the shafts of the digits full while their shared joint rings still bend."""
+    names = [stock.j['nodes'][i]['name'] for i in stock.j['skins'][0]['joints']]
+    finger = np.array([any('Hand' + d in name for d in ('Thumb','Index','Middle','Ring','Pinky'))
+                       for name in names])
+    weights = attrs['WEIGHTS_0']
+    influence = (finger[attrs['JOINTS_0']] * weights).sum(axis=1)
+    selected = influence > 0
+    # The exponent fades to one at the wrist and thumb web. Identical vertices
+    # across the UV seam get exactly the same blend, including at partial grasps.
+    power = 1 + 1.8 * smooth(.10, .90, influence[selected, None])
+    fitted = weights[selected] ** power
+    weights[selected] = fitted / fitted.sum(axis=1, keepdims=True)
+
+
 def portrait_chart(attrs, faces):
     """A single cylindrical face chart with matching weights at its rear UV seam."""
     p = attrs['POSITION']

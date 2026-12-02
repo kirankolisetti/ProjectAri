@@ -244,6 +244,34 @@ function verifyGrip(ari, THREE, measureTumblerGrip) {
   console.log('Tumbler pad error '+padError.toFixed(2)+' mm, deepest vertex '+penetration.toFixed(2)+' mm, minimum thumb opposition '+opposition.toFixed(1)+' degrees.');
 }
 
+function verifyFingerWidths(ari,T,{fingerSections,measureFingerSections}){
+  const skin=ari.root.getObjectByName('Skin');
+  const sections=fingerSections(skin).filter(s=>s.name.startsWith('Right'));
+  assert.ok(sections.length===5 && sections.every(s=>s.pairs.length),'Incomplete finger cross sections');
+  const digits=skin.skeleton.bones.filter(b=>/Hand(Thumb|Index|Middle|Ring|Pinky)/.test(b.name));
+  const rest=digits.map(b=>({position:b.position.clone(),scale:b.scale.clone()}));
+  const grip={grasp:'tumbler',sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(-.23,.91,.32),rotation:new T.Quaternion(),amount:0,closure:0};
+  let thumb=0,worst=0;
+  for(const hz of [30,60,120]){
+    ari.reset();
+    for(let i=0;i<=4*hz;i++){
+      const t=i/hz,holding=t>=.9&&t<3.25;
+      grip.amount=T.MathUtils.smoothstep(t,.08,.51);
+      grip.closure=T.MathUtils.smoothstep(t,.41,.72);
+      const sip=T.MathUtils.smoothstep(t,1.15,1.75)*(1-T.MathUtils.smoothstep(t,2.40,3.05));
+      ari.update(1/hz,{objectGrip:t<.9?grip:null,holding,sip});ari.root.updateMatrixWorld(true);
+      for(const f of measureFingerSections(skin,sections)){
+        const error=100*Math.max(1-f.min,f.max-1);
+        if(f.name.endsWith('Thumb'))thumb=Math.max(thumb,error);
+        worst=Math.max(worst,error);
+      }
+      digits.forEach((b,j)=>{assert.ok(b.position.distanceTo(rest[j].position)<1e-7 && b.scale.distanceTo(rest[j].scale)<1e-7,'Finger rest length or scale changed on '+b.name);});
+    }
+  }
+  assert.ok(thumb<2 && worst<6,'Finger shaft changed size through approach, hold, sip or release: '+[thumb,worst]);
+  console.log('Finger shaft width change across approach, closure, sip and release: thumb '+thumb.toFixed(2)+'%, all five digits at most '+worst.toFixed(2)+'%. Digit lengths and scales fixed.');
+}
+
 function verifySip(ari, THREE) {
   const face = ari.root.getObjectByName('Skin');
   const bones = ari.root.getObjectByName('Skin').skeleton.bones;
@@ -318,6 +346,7 @@ async function verify() {
   }
   verifySip(await createAri(),THREE);
   verifyGrip(await createAri(),THREE,measureTumblerGrip);
+  verifyFingerWidths(await createAri(),THREE,await import(new URL('character/grip-measure.mjs',base).href));
 
   for (const speed of [.6, 1.4, 2.2]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');

@@ -114,7 +114,7 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     carryFrames.every(p=>p.held) && Math.min(...carryOffsets)>5.1 && carryGap<6.3 && snap().room==='kitchen');
   await walk(2.32,7.80);
   await interactWith('release');await until(()=>!snap().held&&snap().tumblerHeight<.08,3000,'Cup did not fall');await delay(550);
-  const ready=pose(), floor=ready.cup;
+  const ready=pose();
   const cancelled=await observe('Interrupt a floor reach with a movement key',null,async()=>{
     await interactWith('tumbler');
     await until(()=>ready.hips[1]-pose().hips[1]>.13&&!snap().held,3500,'Could not interrupt the bend before pickup');
@@ -136,21 +136,28 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   const latchIndex=bending.findIndex(p=>p.held);
   if(latchIndex<0)throw Error('Missing floor pickup frame');
   const contactFrame=bending[latchIndex];
-  const palmGap=distance(contactFrame.palms[0],floor)*100;
+  const {palmCm:palmGap,socketMm,closure}=contactFrame.cupContact;
   const braceGap=thighGap(contactFrame)*100, lowering=100*(ready.hips[1]-Math.min(...bending.map(p=>p.hips[1])));
   assess('Floor pickup lowers the hips, braces the free hand and reaches the cup',
-    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),freePalmToThighAxisCm:round(braceGap)},
-    lowering>38 && palmGap<6 && braceGap<10);
+    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),socketToCupAtContactMm:round(socketMm),closure:round(closure),freePalmToThighAxisCm:round(braceGap)},
+    lowering>38 && Math.abs(palmGap-5.72)<1 && socketMm<10 && closure>.99 && braceGap<10);
 
   async function seat(id) {
-    let cue;
+    let cue, dent, untouched;
     const frames=await observe('Sit, settle and stand at the '+id,id,async()=>{
       await interactWith(id);
       await until(()=>snap().seat===id && snap().seatAmount===1,4500,'Did not reach '+id);
       await delay(460);
-      cue=pose();tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
+      cue=pose();dent=window.apartmentQA.surfaceTravel(id);
+      untouched=window.apartmentQA.surfaceTravel(id==='bed'?'sofa':'bed');
+      tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
       await delay(360);
     });
+    const remaining=window.apartmentQA.surfaceTravel(id), pitch=trunkPitch(cue);
+    assess(id+' takes local weight, supports the torso and rebounds',
+      {torsoPitchDeg:round(pitch),topDentMm:round(1000*dent.top),backDentMm:round(1000*dent.back),afterRiseMm:round(1000*remaining.top),otherSeatMm:round(1000*untouched.top)},
+      dent.top>(id==='sofa'?.048:.03) && dent.top<.075 && remaining.top<.003 && untouched.top<.001 &&
+      (id==='sofa'?(pitch < -12 && pitch > -30 && dent.back>.016):(Math.abs(pitch)<7 && dent.back===0)));
     const m=seatMeasures(frames,id);
     assess('Align and keep both feet planted on the '+id+' transfer',m,
       m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.forwardHingeDeg>10 && snap().held);
@@ -158,7 +165,8 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     const firstLift=frames.find(p=>p.time>cue.time && p.seatAmount<1);
     const lean=loaded.length?Math.max(...loaded.map(trunkPitch))-trunkPitch(cue):0;
     const verticalDrift=loaded.length?Math.max(...loaded.map(p=>Math.abs(p.hips[1]-cue.hips[1]))):Infinity;
-    const lead=firstLift?firstLift.time-cue.time:0;
+    const timing=firstLift?.riseMeasurement;
+    const lead=timing?.lift!=null?timing.lift-timing.start:0;
     assess('Lean forward before lifting off the '+id,{preLiftLeanDeg:round(lean),leadSeconds:round(lead),hipDriftMm:round(verticalDrift*1000)},
       lean>9 && lead>=.20 && lead<.47 && verticalDrift<.006);
   }
@@ -186,11 +194,14 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     hipRise>.12 && Math.abs(eyeRise-hipRise)<.025 && Math.abs(eyeRise-neckRise)<.035 && eyeError<.001);
   tap('KeyC');
   stage('Observe a complete idle blink after standing');
-  const closed=await until(()=>pose().blink>.93 && pose(),6000,'Eyelids did not close');
-  const open=await until(()=>pose().blink<.025 && pose(),900,'Eyelids did not reopen');
+  const start=pose().time;
+  const cycle=await until(()=>{
+    const b=window.apartmentQA.blinkCycle();
+    return b.closed>start&&b.reopened>b.closed&&b;
+  },10000,'No complete blink was rendered after standing');
   assess('Eyelids close and reopen after a camera and posture change',
-    {peakClosure:round(closed.blink),reopenSeconds:round(open.time-closed.time)},
-    open.time>closed.time && open.time-closed.time<.5 && snap().held);
+    {peakClosure:round(cycle.peak),reopenSeconds:round(cycle.reopened-cycle.closed)},
+    cycle.peak>.93 && cycle.reopened-cycle.closed<.5 && snap().held);
   if(failures.length) {
     const error=Error(failures.join(' / '));
     error.reported=true;

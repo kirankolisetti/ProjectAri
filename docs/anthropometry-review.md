@@ -1,5 +1,7 @@
 # Ari’s 5 ft 8 in model review
 
+This page records the first atlas revision. The subsequent hand and seating review measures finger width through motion and garment contact on the deformable sofa and bed. [Household grasp and seating measurements](hand-and-seating.md)
+
 The supplied *ProjectAri 5ft8 Anthropometry Atlas* identifies the previous private GLB by SHA-256 `8fcbbe6f55ccf222cdf750cb7f086f8acdc45513312844f6a0a400485e1c967f`. The corrected GLB is `87bbecf6db1732f5056594c1d02abb688550ad1ad3b27d9cbfb834cbb198b611`. Both use the same purchased skeleton. The corrected skin is one connected, closed surface from scalp to soles.
 
 | Measurement | Previous | Corrected | Protocol |

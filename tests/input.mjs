@@ -1,3 +1,4 @@
+import {seatContact} from './seat-contact.mjs';
 // Run with Node 22.15+ using node tests/input.mjs. Set DOOR_TEST_HZ to
 // 30, 60 (default) or 120 to repeat the door and cup measurements. The game, DOM event
 // handlers, character rig, animation, geometry and simulation are production
@@ -39,21 +40,13 @@ function grip(left=false) {
   return palm.lerp(finger,.72);
 }
 
-// Measure trouser contact over the finite cushion top. A thigh overhanging
-// the mattress edge is free to descend toward the floor.
-function checkSeatContact(height, front) {
-  const actor=drawnScene.getObjectByName('Ari Kale');
-  const cloth=actor.getObjectByName('Cotton_Trousers');
-  const p=new T.Vector3();
-  actor.updateMatrixWorld(true);
-  let contact=Infinity;
-  for(let i=0;i<cloth.geometry.attributes.position.count;i++){
-    cloth.getVertexPosition(i,p).applyMatrix4(cloth.matrixWorld);
-    actor.worldToLocal(p);
-    if(Math.abs(p.x)<.13 && p.z>-.21 && p.z<front) contact=Math.min(contact,p.y);
-  }
-  assert.ok(Math.abs(contact-height)<.003,'Seat at '+height+' m, measured rear trouser contact '+contact);
-  console.log('PASS seated trouser contact at '+height+' m: '+((contact-height)*1000).toFixed(1)+' mm');
+function checkSeatContact(id) {
+  const m=seatContact(drawnScene,drawnScene.getObjectByName('Ari Kale'),id);
+  const state=snap().support[id];
+  assert.ok(m.seat.supported>0 && Math.abs(m.seat.gapMm)<6, id+' loaded seat '+JSON.stringify(m));
+  assert.ok(id==='bed'?state.recline===0:Math.abs(m.back.gapMm)<7 && m.back.supported>0, id+' back contact '+JSON.stringify(m));
+  assert.ok(state.compression>(id==='sofa'?.045:.030));
+  console.log('PASS '+id+' loaded garment contact: '+JSON.stringify(m));
 }
 
 function assertDoorPose(name, open) {
@@ -159,7 +152,7 @@ walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
 expectAction('sofa'); tap('KeyE'); ticks(135);
 assert.equal(snap().seat, 'sofa'); assert.equal(snap().seatAmount, 1);
 assert.equal(ui('prompt-text'), 'Stand up');
-checkSeatContact(.48,.02);
+ticks(85);checkSeatContact('sofa');
 tap('KeyE'); ticks(95); assert.equal(snap().seat, undefined);
 console.log('PASS E auto-approach to sofa, full seated pose, E stand');
 
@@ -183,7 +176,7 @@ walk(5.68,3.35); assert.equal(snap().room,'bedroom');
 walk(5.50,2.45); useToggle('bed-fan',false);
 walk(5.90,1.92); expectAction('bed'); tap('KeyE'); ticks(135);
 assert.equal(snap().seat,'bed'); assert.equal(snap().seatAmount,1);
-checkSeatContact(.56,-.022);
+ticks(65);checkSeatContact('bed');
 tap('KeyE'); ticks(95); assert.equal(snap().seat,undefined);
 walk(5.93,1.23); useToggle('bedside-lamp',false);
 console.log('PASS E toggles bedroom fan/lamp, sits on bed and stands');

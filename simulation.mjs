@@ -178,7 +178,7 @@ export class ApartmentSimulation {
     this.cupBody = new Body({
       mass: 0.125, shape: new Cylinder(CUP_RADIUS, CUP_RADIUS * 0.79, CUP_HEIGHT, 16),
       position: new Vec3(position.x, position.y, position.z),
-      collisionFilterGroup: PROP, collisionFilterMask: SOLID | PERSON,
+      collisionFilterGroup: PROP, collisionFilterMask: SOLID | PERSON | PROP,
       angularDamping: 0.12, linearDamping: 0.025, sleepSpeedLimit: 0.32, sleepTimeLimit: 0.45
     });
     this.world.addBody(this.cupBody);
@@ -278,9 +278,9 @@ export class ApartmentSimulation {
     this.playerBody.velocity.set(p.vx, p.vy, p.vz);
     this.playerBody.aabbNeedsUpdate = true;
     if (this.tumbler?.held) this.followHand(input.hand);
-    if (this.tumbler && !this.tumbler.held) {
+    if (this.looseHousehold || this.tumbler && !this.tumbler.held) {
       this.world.step(DT);
-      this.copyCupState();
+      if(this.tumbler && !this.tumbler.held)this.copyCupState();
     }
   }
 

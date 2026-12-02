@@ -2,7 +2,7 @@
 
 A standalone WebGL game set in a first-floor, one-bedroom apartment in Hyderabad. The sixteen supplied images establish the furnishings, materials and lighting direction. One continuous floor plan connects the hall and dining area, kitchen, bedroom and bathroom.
 
-[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md)
+[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md) · [Household grips and soft seating](docs/hand-and-seating.md)
 
 ## Character setup
 
@@ -28,7 +28,8 @@ After restoring the model, run `python3 tools/pack.py`, then open the generated 
 | Look | Drag the view or turn with Left / Right | Right stick |
 | Walk briskly | Hold Shift | Hold left bumper |
 | Interact or stand up | E or click the action prompt | A |
-| Drink while holding the tumbler | F or click Drink | X |
+| Drink or use the held item | F or click the use prompt | X |
+| Cycle nearby interactions | Q | Right bumper |
 | Change camera | C | Y |
 | Pause / resume | Escape | Menu |
 

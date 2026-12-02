@@ -6,7 +6,7 @@ const scenario = process.argv[2] || 'apartment';
 const hz = Number(process.argv[3] || 60);
 assert.ok([30,60,120].includes(hz));
 const expected = new Map([
-  ['smoke','passed'], ['tumbler','passed'], ['apartment','passed'], ['posture','passed'],
+  ['smoke','passed'], ['tumbler','passed'], ['handling','passed'], ['apartment','passed'], ['posture','passed'],
   ['webgl','blocked'], ['missing-rig','failed'], ['lost-loading','blocked'], ['lost-compiling','blocked']
 ]);
 assert.ok(expected.has(scenario), 'Unknown test scenario');
@@ -42,7 +42,7 @@ if(fault){
   if(fault.startsWith('lost-')) assert.match(report.message,/graphics context was interrupted/i);
   if(fault==='missing-rig') assert.match(report.message,/missing-test.glb/);
 } else {
-  const count = {apartment:22, tumbler:9, smoke:4, posture:16};
+  const count = {handling:27, apartment:22, tumbler:9, smoke:4, posture:18};
   assert.equal(report.checks.length,count[scenario]);
 }
 console.log(JSON.stringify(report));

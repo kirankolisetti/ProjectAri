@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {handPoses} from './hand-poses.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -8,16 +9,6 @@ const up = new THREE.Vector3(0, 1, 0);
 const vector = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const quaternion = () => new THREE.Quaternion();
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
-
-// Exponential-map rotations of the three phalanges in the grip frame.
-// Measured against the steel tumbler on the purchased, skinned hand.
-const tumblerFingerPose = {
-  Thumb: [[-1.7646,0.3856,0.2315],[0.6838,0.9627,-0.7377],[0.5816,0.6883,-0.0162]],
-  Index: [[-0.016,0.6111,-0.0078],[-0.0022,0.5048,-0.0023],[-0.0016,0.3606,-0.0019]],
-  Middle: [[-0.0161,0.4954,-0.0088],[-0.0019,0.7069,-0.0028],[-0.0006,0.4772,-0.0023]],
-  Ring: [[0.0187,0.5283,-0.0068],[0.0043,0.6263,0.0019],[0.0022,0.4456,0.0042]],
-  Pinky: [[0.0183,-0.0042,0.0594],[0.0089,1.7984,0.0278],[-0.0032,0.9634,0.0116]],
-};
 
 function cottonWeave() {
   const size = 96;
@@ -156,22 +147,32 @@ function createMotion(root, skin) {
   });
   const gripHand=limbs[0];
   const bindPoint=bone=>rest.get(bone).position;
-  const handForward=vector().subVectors(bindPoint(gripHand.middle),bindPoint(gripHand.hand)).normalize();
-  const handUp=vector().subVectors(bindPoint(named.RightHandIndex1),bindPoint(named.RightHandPinky1));
-  handUp.addScaledVector(handForward,-handUp.dot(handForward)).normalize();
-  const handSide=vector().crossVectors(handUp,handForward);
-  const gripToBind=quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(handSide,handUp,handForward));
-  const bindToGrip=gripToBind.clone().invert();
-  const gripCenter=vector(0.056813, 0.000785, 0.074532);
-  const palmToCupLocal=gripCenter.clone().addScaledVector(vector(0,0,1),-gripHand.palmLength)
-    .applyQuaternion(gripToBind).applyQuaternion(rest.get(gripHand.hand).rotation.clone().invert());
-  for(const f of gripHand.fingers){
-    const match=f.bone.name.match(/Hand(Thumb|Index|Middle|Ring|Pinky)([123])$/);
-    const axis=vector(...tumblerFingerPose[match[1]][Number(match[2])-1]);
-    const radians=axis.length();
-    axis.normalize().applyQuaternion(gripToBind).applyQuaternion(rest.get(f.bone).rotation.clone().invert());
-    f.grasp=f.local.clone().multiply(quaternion().setFromAxisAngle(axis,radians));
+  for(const [index,limb] of limbs.entries()){
+    const forward=vector().subVectors(bindPoint(limb.middle),bindPoint(limb.hand)).normalize();
+    const vertical=vector().subVectors(bindPoint(named[limb.side+'HandIndex1']),bindPoint(named[limb.side+'HandPinky1']));
+    vertical.addScaledVector(forward,-vertical.dot(forward)).normalize();
+    const sideAxis=vector().crossVectors(vertical,forward);
+    limb.gripToBind=quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(sideAxis,vertical,forward));
+    limb.bindToGrip=limb.gripToBind.clone().invert();
+    limb.bindHandInverse=rest.get(limb.hand).rotation.clone().invert();
+    limb.fits={};
+    for(const [id,fit] of Object.entries(handPoses)){
+      const center=vector(...fit.center);
+      if(index)center.x*=-1;
+      const pose=limb.fingers.map((f,j)=>{
+        const axis=vector(...fit.digits[Math.floor(j/3)][j%3]);
+        if(index){axis.y*=-1;axis.z*=-1;}
+        const angle=axis.length();
+        axis.normalize().applyQuaternion(limb.gripToBind).applyQuaternion(rest.get(f.bone).rotation.clone().invert());
+        return f.local.clone().multiply(quaternion().setFromAxisAngle(axis,angle));
+      });
+      limb.fits[id]={center,pose};
+    }
   }
+  const bindToGrip=gripHand.bindToGrip,gripCenter=gripHand.fits.tumbler.center;
+  const palmToCupLocal=gripCenter.clone().addScaledVector(vector(0,0,1),-gripHand.palmLength)
+    .applyQuaternion(gripHand.gripToBind).applyQuaternion(gripHand.bindHandInverse);
+  const objectQ=quaternion(), objectFrame=quaternion(), objectWrist=vector(), objectSocket=vector();
   const gripFrame=quaternion(), gripRotation=quaternion(), looseHand=quaternion();
   const gripWrist=vector(), handWorldRotation=quaternion();
   const faceParts = [];
@@ -286,6 +287,8 @@ function createMotion(root, skin) {
     // an interrupted reach, including when the original target disappears.
     state.crouch=Math.max(lowTarget*smoothstep(state.reach,0,.90)*(1-sit),state.crouch-1.95*dt);
     const crouch=state.crouch;
+    const lowGrip=options.objectGrip&&hasReachTarget?1-smoothstep(lastReachTarget.y-worldPos.y,.10,.28):0;
+    state.lowGrip=damp(state.lowGrip||0,lowGrip,12,dt);
     const riseLoad=clamp(options.riseLoad||0,0,1);
     const seatHinge=plantForSeat?Math.max(Math.sin(Math.PI*seated),riseLoad):0;
     const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
@@ -295,15 +298,17 @@ function createMotion(root, skin) {
     const uprightHip = lerp(standingHip,walkingHip,moving) + breath*.0015;
     // A higher mattress slopes the thighs down toward the planted feet.
     // Compensate for that slope at the rear trouser contact on both seats.
+    const recline=clamp(options.recline||0,0,1);
+    const sink=clamp(options.compression||0,0,.08);
     const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12);
-    const thighHeight = lerp(uprightHip,seatHeight+seatOffset,sit) - (standingHip-.396*scale)*crouch;
+    const thighHeight = -.019*(options.objectGrip?.sockets.length===2?options.objectGrip.closure:0)+lerp(uprightHip,seatHeight+seatOffset-sink+.008*recline,sit) - (standingHip-.396*scale+.079*state.lowGrip)*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
-      lerp(.025,-.040,sit)+.013*moving-.125*crouch);
+      lerp(.025,-.040,sit)-.104*recline+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     const hipYaw = .083*Math.sin(p)*moving;
-    rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge, hipYaw, .025*sway+.013*turn,'YXZ')));
+    rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge-.115*recline, hipYaw, .025*sway+.013*turn,'YXZ')));
     // Above a counter, bring the shoulder over the planted feet to finish a
     // long reach. Floor pickups already get their forward travel from the crouch.
     let counterLean = 0;
@@ -312,7 +317,9 @@ function createMotion(root, skin) {
       const elevation = lastReachTarget.y-worldPos.y;
       counterLean = .25*smoothstep(span,.40,.61)*smoothstep(elevation,.55,.89)*(1-sit)*state.reach;
     }
-    const bend = .036*moving + sit*.072 + .54*seatHinge + state.reach*.049 + counterLean + 1.13*crouch;
+    const object=options.objectGrip;
+    const burden=object?.sockets.length===2 ? object.closure : 0;
+    const bend = .105*burden+.036*moving + sit*.072 - .37*recline + .54*seatHinge + state.reach*.049 + counterLean + 1.13*crouch;
     for (const [index,bone] of [named.Spine,named.Spine1,named.Spine2].entries()) {
       const twist = (index-1)*(-.067*Math.sin(p-.12)*moving + .05*turn);
       rotate(bone, q.setFromEuler(euler.set(bend + (index+1)*breath*.0026, twist, -.009*sway,'YXZ')));
@@ -398,7 +405,7 @@ function createMotion(root, skin) {
       limb.wrist.y -= Math.sqrt(length*length - outward*outward - forward*forward);
       target.set(sign*.237, .873 + .12*Math.abs(swing), .063+swing).multiplyScalar(scale);
       limb.wrist.lerp(target,moving);
-      limb.sitWrist.set(sign*.151*scale, seatHeight+.180*scale, (.282-.02*i)*scale);
+      limb.sitWrist.set(sign*.151*scale, seatHeight-sink+.180*scale, (.282-.02*i)*scale);
       limb.wrist.lerp(limb.sitWrist,sit);
       if(riseLoad>0 && !(i===0 && options.holding)) {
         target.lerpVectors(limb.leg.start,limb.leg.bend,.78);
@@ -442,6 +449,7 @@ function createMotion(root, skin) {
         // Preserve the intended cup arc as the palm and fingers wrap around it.
         // Roll the wrist around the cylinder during a sip without sliding the pads.
         gripFrame.setFromAxisAngle(right,cupTilt).multiply(q.setFromAxisAngle(up,.42*lift));
+        if(options.carryRotation)gripFrame.copy(rootQ).invert().multiply(options.carryRotation);
         gripRotation.copy(gripFrame).multiply(bindToGrip);
         intendedCup.copy(limb.wrist).addScaledVector(limb.wristDirection,limb.palmLength);
         intendedCup.x+=cupOffset;
@@ -453,6 +461,14 @@ function createMotion(root, skin) {
         gripWrist.copy(gripCenter).applyQuaternion(gripFrame).negate().add(intendedCup);
         limb.wrist.lerp(gripWrist,handHold);
       }
+      const grasp=object?.sockets[i] ? limb.fits[object.grasp] : null;
+      if(grasp){
+        objectQ.copy(rootQ).invert().multiply(object.rotation);
+        objectFrame.copy(objectQ).multiply(object.frame);
+        objectSocket.copy(object.sockets[i]).applyQuaternion(object.rotation).add(object.position).applyMatrix4(parentInverse);
+        objectWrist.copy(grasp.center).applyQuaternion(objectFrame).negate().add(objectSocket);
+        limb.wrist.lerp(objectWrist,object.amount);
+      }
       elbowGuide.copy(limb.elbowPole);
       if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
       solve(limb.arm,limb.wrist,elbowGuide);
@@ -462,11 +478,26 @@ function createMotion(root, skin) {
         rotate(limb.hand,gripRotation);
         limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,handHold));
       }
-      for (const f of limb.fingers) {
+      if(grasp){
+        looseHand.copy(limb.hand.quaternion);
+        gripRotation.copy(objectFrame).multiply(limb.bindToGrip);
+        rotate(limb.hand,gripRotation);
+        limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,object.amount));
+      }
+      for (const [jointIndex,f] of limb.fingers.entries()) {
         const relaxed = lerp(.37,.85,handHold)*(1-.44*handReach);
         const flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
-        if(f.grasp) f.bone.quaternion.slerp(f.grasp,handHold);
+        if(i===0 && handHold>0)f.bone.quaternion.slerp(limb.fits.tumbler.pose[jointIndex],handHold);
+        if(grasp){
+          // Open before contact. The tips close slightly after the knuckles.
+          const open=object.amount*(1-object.closure);
+          f.bone.quaternion.slerp(f.local,open);
+          const offset=(jointIndex%3)*.055;
+          f.bone.quaternion.slerp(grasp.pose[jointIndex],smoothstep(object.closure,offset,1));
+          if(object.press && i===0 && jointIndex<3)
+            f.bone.quaternion.slerp(limb.fits.remotePress.pose[jointIndex],object.press);
+        }
       }
     }
     previousSpeed=speed;
@@ -490,6 +521,7 @@ function createMotion(root, skin) {
       }
     }
     costume.updateWorldMatrix(true,true);
+    skin.updateMatrixWorld(true);
     for(const limb of limbs)limb.leg.last.getWorldPosition(limb.lastFoot);
     state.eyeHeight=getEyePosition(temp).applyMatrix4(parentInverse).y;
   }
@@ -507,23 +539,38 @@ function createMotion(root, skin) {
     limb.middle.getWorldPosition(target);
     return result.lerp(target,.72);
   }
+  function getRemoteThumbPad(result) {
+    // Vertex on the distal thumb pad fitted to the power key of the apartment remote.
+    return skin.getVertexPosition(7629,result).applyMatrix4(skin.matrixWorld);
+  }
+  function getObjectSocket(grip,index,position,frame) {
+    const limb=limbs[index];
+    limb.hand.getWorldQuaternion(frame).multiply(limb.bindHandInverse).multiply(limb.gripToBind);
+    limb.hand.getWorldPosition(position);
+    return position.add(temp.copy(limb.fits[grip.grasp].center).applyQuaternion(frame));
+  }
+  function getObjectPose(grip,position,rotation) {
+    getObjectSocket(grip,0,position,rotation);
+    rotation.multiply(scratchQ.copy(grip.frame).invert());
+    position.sub(temp.copy(grip.sockets[0]).applyQuaternion(rotation));
+  }
   function getCupPose(position,rotation) {
     getHandPosition(position);
     cupAxis.copy(right).applyQuaternion(rootQ);
     gripHand.hand.getWorldQuaternion(handWorldRotation);
     temp.copy(palmToCupLocal).applyQuaternion(handWorldRotation);
     position.addScaledVector(temp,state.hold).addScaledVector(cupAxis,cupOffset*(1-state.hold));
-    rotation.setFromAxisAngle(cupAxis,cupTilt);
+    rotation.copy(handWorldRotation).multiply(gripHand.bindHandInverse).multiply(gripHand.gripToBind);
   }
   function reset() {
-    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,hold:0,blinkTime:2.7,blinkAge:1});
+    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;
     for(const limb of limbs)limb.braking=false;
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }
   reset();
-  return {root,update,reset,getHandPosition,getCupPose,getEyePosition,state};
+  return {root,update,reset,getHandPosition,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,state};
 }
 
 // Read the visible skin and prop only when requested by a QA client.
