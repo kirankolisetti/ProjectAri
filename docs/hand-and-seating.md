@@ -1,5 +1,7 @@
 # Ari’s hands and seated posture
 
+[Latest object-handling review and measurements](object-handling-review.md)
+
 Ari uses the purchased 52-joint rig at 1.7272 m barefoot. Two different defects made the original interactions look weightless. During the tumbler grip, the skin spanning adjacent thumb joints narrowed even though the bones kept their length. At the sofa, the animation could finish while the back of Ari’s shirt still had air behind it. The cushion and mattress also stayed at their unloaded shapes throughout the transfer.
 
 ## How the hand approaches an object

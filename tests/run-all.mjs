@@ -19,6 +19,7 @@ for(const hz of ['30','60','120']) {
   run('tests/tour.mjs',['posture',hz]);
   run('tests/tour.mjs',['handling',hz]);
 }
+run('tests/tour.mjs',['handling','variable']);
 for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){
   run('tests/tour.mjs',[scenario]);
 }

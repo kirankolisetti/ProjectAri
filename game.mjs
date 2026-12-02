@@ -4,7 +4,7 @@ import {createAri,measureTumblerGrip} from './character/ari.js'
 import {ApartmentSimulation} from './simulation.mjs'
 import {roomAt,spawn,tumblerSpawn,buildApartment} from './world/apartment.mjs'
 import {buildLiving} from './world/living.mjs'
-import {measureHouseholdGrip,fingerSections,measureFingerSections} from './character/grip-measure.mjs'
+import {measureHouseholdGrip,wristRings,measureWristRings,handGeometry,fingerSections,measureFingerSections} from './character/grip-measure.mjs'
 import {createHandling} from './world/handling.mjs'
 import {buildWetrooms} from './world/wetrooms.mjs'
 import {bakeIndirect} from './world/indirect.mjs'
@@ -38,7 +38,7 @@ const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 const clamp=T.MathUtils.clamp
 function angleDiff(a,b){return Math.atan2(Math.sin(b-a),Math.cos(b-a))}
 const constrainCup=(from,to)=>sim.constrainCup(from,to)
-function face(v,dt){const d=angleDiff(bodyYaw,v),step=clamp(d,-dt*5.5,dt*5.5);bodyYaw+=step;turnVelocity=dt?step/dt:0}
+function face(v,dt){const d=angleDiff(bodyYaw,v),wanted=clamp(d,-dt*5.5,dt*5.5);const step=handling?.bulky?handling.props.limitTurn(sim.player,wanted):wanted;bodyYaw+=step;turnVelocity=dt?step/dt:0}
 function releaseInputs(){
   keys.clear();ui.touch.x=ui.touch.z=0
   if(drag && canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id)
@@ -223,7 +223,7 @@ function findStance(a){
   return best
 }
 function drink(){
-  if(state==='playing'&&handling?.props.held&&!task&&!gesture&&(!seat||seatAmount===1&&!standingUp)){handling.use();return}
+  if(state==='playing'&&handling?.props.held&&!task&&!gesture&&(!seat||seatAmount===1&&!standingUp)){const hint=handling.use(sim.player);if(hint)ui.toast(hint);return}
   if(state==='playing' && sim.tumbler.held && sipTime===null && !task && !gesture && (!seat||seatAmount===1&&!standingUp))sipTime=0
 }
 function interact(){
@@ -267,8 +267,8 @@ function move(dt,pad){
   }
   const carried=handling.props.held
   if(carried?.id==='box'){dx*=.64;dz*=.64;run=false}
-  const locked=Boolean(seat||gesture&&!gesture.releasedAt)
-  ari.getCupPose(cupCenter,cupRotation);sim.advance(dt,{x:dx,z:dz,run,locked,hand:cupCenter})
+  const locked=Boolean(seat||gesture&&!gesture.releasedAt||handling.using&&carried?.id==='ladle')
+  ari.getCupPose(cupCenter,cupRotation);sim.advance(dt,{x:dx,z:dz,run,locked,limitStep:handling.bulky?handling.props.limitStep:null,hand:cupCenter})
   handling.props.sync()
   if(gesture?.a.kind==='item' && !gesture.applied)reach.copy(targetOf(gesture.a))
   turnVelocity=0
@@ -276,8 +276,10 @@ function move(dt,pad){
   if(seat)face(seat.seat.yaw,dt)
   else if(task?.retreat){const t=targetOf(task.a);face(Math.atan2(t.x-p.x,t.z-p.z),dt)}
   else if(gesture&&!gesture.releasedAt)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
+  else if(handling.target)face(Math.atan2(handling.target.x-p.x,handling.target.z-p.z),dt)
   else if(firstPerson)face(yaw+Math.PI,dt)
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
+  else if(manual&&handling.bulky)face(Math.atan2(dx,dz),dt)
   let y=p.y,xx=p.x,zz=p.z,riseLoad=0
   if(seat){
     // Finish the pivot and its last footfall before moving weight onto furniture.
@@ -315,7 +317,7 @@ function move(dt,pad){
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
   ari.getHandPosition(actingPalm,gesture?.leftHand)
   const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(actingPalm.distanceTo(reach),.035,.095)) : 0
-  let objectGrip=handling.prepare(dt,ari,gesture,seatAmount,p.speed)
+  let objectGrip=handling.prepare(dt,ari,gesture,seatAmount,p.speed,task?.a)
   const takingCup=gesture?.a.kind==='cup'&&!gesture.applied
   if(takingCup){
     cupPick.position.copy(sim.tumbler)
@@ -505,7 +507,7 @@ async function boot(){
     const pos=new T.Vector3()
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
     const faceMesh=ari.root.getObjectByName('Skin')
-    const sections=fingerSections(faceMesh)
+    const sections=fingerSections(faceMesh),wristSections=wristRings(faceMesh)
     const riseHips=new T.Vector3(),riseNeck=new T.Vector3();
     const blinkCycle={closed:-1,reopened:-1,peak:0};
     observeRenderedPose=()=>{
@@ -523,7 +525,21 @@ async function boot(){
         blinkCycle.peak=Math.max(blinkCycle.peak,amount);
       }else if(amount<.025&&blinkCycle.closed>blinkCycle.reopened)blinkCycle.reopened=clock;
     };
-    window.apartmentQA={blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
+    function heldPose(){
+      const o=handling.props.held;if(!o)return null;
+      const wrists=measureWristRings(faceMesh,wristSections);
+      const sides=o.sockets.map((_,i)=>i?'Left':'Right');
+      const arms=sides.map(side=>{const {wristAngle,wrist,shoulder}=handGeometry(faceMesh,side);
+        const forward=(wrist[0]-shoulder[0])*Math.sin(bodyYaw)+(wrist[2]-shoulder[2])*Math.cos(bodyYaw);
+        return {angle:wristAngle,forwardMm:Math.round(forward*1000),sections:wrists.filter(s=>s.name.startsWith(side))};});
+      const centre=o.mesh.position.clone(),q=o.mesh.quaternion;
+      const tip=new T.Vector3(0,0,1).applyQuaternion(q);
+      const target=handling.screen.clone().sub(centre).normalize();
+      const bowl=new T.Vector3(0,0,.112).applyQuaternion(q).add(centre).sub(handling.pot);
+      return {id:o.id,arms,time:handling.useTime,position:centre.toArray(),aimDeg:T.MathUtils.radToDeg(tip.angleTo(target)),
+        faceUp:new T.Vector3(0,1,0).applyQuaternion(q).y,bowl:bowl.toArray()};
+    }
+    window.apartmentQA={heldPose,setDownGaps:id=>handling.props.entries.get(id)?.setDownGapsMm,blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
       const body=handling.props.entries.get(id).body;
       const supported=sim.world.contacts.some(c=>(c.bi===body&&c.ni.y<-.3)||(c.bj===body&&c.ni.y>.3));
       return {supported,asleep:body.sleepState===2,speed:body.velocity.length(),height:body.position.y,position:body.position.toArray()};

@@ -74,7 +74,7 @@ async function runSmokeTest() {
           setKey('KeyD', right > .05); setKey('KeyA', right < -.05);
         }, 8000, 'Could not walk to (' + x + ', ' + z + ') in 8 seconds.');
       } catch(error) {
-        throw new Error(error.message+' Last player position '+JSON.stringify(snap().player)+', loose objects '+JSON.stringify(snap().items));
+        throw new Error(error.message+' Last player position '+JSON.stringify(snap().player)+', loose objects '+JSON.stringify(snap().items)+', carry '+JSON.stringify(window.apartmentQA?.heldPose?.()));
       } finally {
         for (const code of heldKeys) setKey(code, false);
       }

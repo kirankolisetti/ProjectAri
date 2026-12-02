@@ -31,3 +31,31 @@ export function seatContact(scene,actor,id){
   }
   return {seat:nearest(pants,tops,false),back:sofa?nearest(actor.getObjectByName('Cotton_Tee'),backs,true):null};
 }
+
+// Independent downward rays from the posed skin to the rendered trouser triangles.
+export function lapContact(actor,side){
+ const skin=actor.getObjectByName('Skin'),cloth=actor.getObjectByName('Cotton_Trousers');
+ const vec=()=>new T.Vector3(),joint=skin.geometry.attributes.skinIndex;
+ const ix=Object.fromEntries(skin.skeleton.bones.map((b,i)=>[b.name.replace(/^mixamorig:?/,''),i]));
+ const a=vec(),origin=vec(),down=new T.Vector3(0,-1,0),hit=vec(),ray=new T.Ray();
+ actor.updateMatrixWorld(true);
+ const spec=['Hand','HandIndex2','HandMiddle2','HandRing2','HandPinky2','HandIndex3','HandMiddle3','HandRing3','HandPinky3'],ids=spec.map(n=>ix[side+n]),seeds=[];
+ const thigh=skin.skeleton.bones[ix[side+'UpLeg']].getWorldPosition(vec()),knee=skin.skeleton.bones[ix[side+'Leg']].getWorldPosition(vec());
+ const mid=vec().lerpVectors(thigh,knee,.58);
+ for(let k=0;k<cloth.geometry.index.count;k+=3){
+  const tri=[0,1,2].map(i=>cloth.getVertexPosition(cloth.geometry.index.getX(k+i),vec()).applyMatrix4(cloth.matrixWorld));
+  if(tri.every(v=>Math.hypot(v.x-mid.x,v.z-mid.z)>.27)||tri.every(v=>v.y<mid.y))continue;
+  seeds.push(tri);
+ }
+ const gaps=ids.map(id=>{
+ let low=Infinity;
+ for(let i=0;i<joint.count;i++)if(joint.getX(i)===id){
+  skin.getVertexPosition(i,a).applyMatrix4(skin.matrixWorld);ray.set(origin.copy(a).addScaledVector(down,-.18),down);
+  let top=-Infinity;
+  for(const tri of seeds)if(ray.intersectTriangle(...tri,false,hit))top=Math.max(top,hit.y);
+  if(Number.isFinite(top))low=Math.min(low,1000*(a.y-top));
+ }
+ return Number.isFinite(low)?+low.toFixed(2):null;
+ });
+ return Object.fromEntries(spec.map((n,i)=>[n,gaps[i]]));
+}

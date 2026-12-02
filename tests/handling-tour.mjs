@@ -13,10 +13,16 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     await delay(650);
     const hands=qa.itemContact(), widths=qa.fingerWidths().filter(f=>hands.some(h=>f.name.startsWith(h.hand==='right'?'Right':'Left')));
     const pickupGaps=qa.itemReach().pickupGapsMm;
+    const arms=qa.heldPose().arms;
+    const width=Math.min(...arms.map(a=>a.sections[0].minPct));
+    const loadBearing=hands.map(h=>h.supportMm?Object.values(h.supportMm).filter(n=>n!==null&&n<4).length:null);
+    const thumb=hands.map(h=>h.thumbIndexClearanceMm).filter(Number.isFinite);
+    const cap=hands[0].capClearanceMm;
     const maxWidthChange=Math.max(...widths.map(f=>Math.max(1-f.min,f.max-1)*100));
     const worst=Math.max(...hands.map(h=>Math.max(h.errorMm,h.overlapMm,h.bodyOverlapMm)));
-    check(id+' has the intended skin contacts and preserves finger width',{hands,pickupGapMm:pickupGaps.map(n=>+n.toFixed(2)),maxWidthChangePct:+maxWidthChange.toFixed(2)},
-      hands.length===(id==='box'?2:1)&&pickupGaps.length===hands.length&&Math.max(...pickupGaps)<8&&worst<3&&maxWidthChange<6&&widths.every(f=>f.count>0));
+    check(id+' has the intended skin contacts and preserves finger width',{hands,arms,loadBearing,pickupGapMm:pickupGaps.map(n=>+n.toFixed(2)),maxWidthChangePct:+maxWidthChange.toFixed(2)},
+      width>84 && arms.every(a=>a.angle<49) && thumb.every(n=>n>.1&&n<10) &&
+      loadBearing.every(n=>n===null||n>=(id==='book'?4:3)) && (id!=='bottle'||cap>8) && hands.length===(id==='box'?2:1)&&pickupGaps.length===hands.length&&Math.max(...pickupGaps)<8&&worst<3&&maxWidthChange<6&&widths.every(f=>f.count>0));
   }
   async function release(id){
     const action=snap().action;
@@ -35,10 +41,28 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
   }
   async function use(id){
     tap('KeyF');await until(()=>snap().usingItem,1500,'No use action for '+id);
-    await delay(485);
-    const hands=qa.itemContact();
-    await until(()=>!snap().usingItem,2700,'Use did not recover for '+id);
+    const poses=[];
+    const hands=await until(()=>{
+      const p=qa.heldPose();if(p)poses.push(p);
+      if(id==='remote' && p?.time>.55 && p.time<.76 || id!=='remote' && p?.time>.45)return qa.itemContact();
+    },2500,'Missing use pose for '+id);
+    await until(()=>{const p=qa.heldPose();if(p)poses.push(p);return !snap().usingItem;},3800,'Use did not recover for '+id);
     check(id+' use retains the grip',{hands},snap().item===id&&hands.every(h=>h.errorMm<4&&h.overlapMm<4&&(id!=='remote'||h.buttonGapMm<2.5)));
+    if(id==='remote'){
+      const atKey=poses.filter(p=>p.time>=.55&&p.time<=.76);
+      const aim=Math.max(...atKey.map(p=>p.aimDeg)),face=Math.min(...atKey.map(p=>p.faceUp));
+      check('Remote exposes the button face and points at the screen during the press',{aimDeg:+aim.toFixed(2),faceUp:+face.toFixed(3)},
+        atKey.length>0&&aim<7&&face>.80);
+    }
+    if(id==='ladle'){
+      const stir=poses.filter(p=>p.time>=.69&&p.time<=1.51),offsets=stir.map(p=>p.bowl);
+      const radii=offsets.map(([x,,z])=>Math.hypot(x,z));
+      const quadrants=new Set(offsets.map(([x,,z])=>(x>=0?2:0)+(z>=0?1:0)));
+      const gap=.116-.041-Math.max(...radii);
+      check('Ladle enters the saucepan and stirs all four quadrants clear of the wall',{samples:stir.length,quadrants:quadrants.size,
+        wallClearanceMm:+(1000*gap).toFixed(1),depthMm:offsets.map(([,y])=>Math.round(-1000*y))},
+        quadrants.size===4&&gap>.010&&radii.every(n=>n>.015)&&offsets.every(([,y])=>y<-.020&&y>-.082));
+    }
   }
   const initial=snap().items;
   await visit('remote',[[3.05,2.24],[2.55,2.24]]);
@@ -52,13 +76,27 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
   key('ShiftLeft',true);key('KeyD',true);await delay(420);key('KeyD',false);key('ShiftLeft',false);
   const heavySpeed=snap().player.speed;await delay(220);
   check('Packed box loads both hands and limits running',{speedMps:+heavySpeed.toFixed(2)},heavySpeed>.25&&heavySpeed<1.18&&qa.itemContact().length===2);
-  await walk(7.38,3.54);await release('box');
+  await walk(7.43,3.35);await walk(5.76,3.35);await walk(4.45,3.35);
+  const through=qa.itemContact();
+  check('Both box handles stay under load through the bedroom door',{hands:through},through.length===2&&through.every(h=>h.errorMm<4));
+  await walk(3.24,4.05);await walk(1.35,4.38);
+  await release('box');
+  const placed=qa.setDownGaps('box');
+  check('Both hands retain the box until its carton reaches the table',{setDownGapsMm:placed},placed?.length===2&&Math.max(...placed)<8);
+  await walk(3.16,4.00);await walk(4.45,3.35);await walk(5.85,3.35);
   await visit('case',[[8.25,3.28],[8.37,2.56],[8.65,1.72]]);await release('case');
   await visit('bucket',[[8.50,2.69],[7.74,3.22],[5.85,3.35],[4.48,3.35],[4.46,5.55],[5.80,5.55],[7.78,5.58],[8.81,5.65]]);
-  await release('bucket');
+  await walk(8.36,5.96);await walk(7.64,6.04);await walk(6.39,6.04);await walk(6.20,5.63);await walk(5.65,5.55);await walk(4.64,5.55);
+  const low=qa.heldPose().arms[0];
+  check('Bucket clears the bathroom doorway beside the body',{angle:low.angle,forwardMm:low.forwardMm},low.angle<45&&low.forwardMm>-80);
+  // Step fully out, turn in the living room, then return along the centre of the opening.
+  await walk(4.09,5.53);await walk(4.30,5.49);await walk(5.94,5.49);await walk(7.64,5.55);await walk(8.4,5.62);await release('bucket');
   await visit('bottle',[[7.90,5.72],[5.78,5.55],[4.47,5.55],[3.66,6.44],[3.66,7.33],[3.97,7.35]]);
   await use('bottle');await release('bottle');
-  await visit('ladle',[[3.58,8.95],[1.16,8.99]]);await use('ladle');await release('ladle');
+  await visit('ladle',[[3.58,8.95],[1.16,8.99]]);await use('ladle');
+  await walk(2.12,8.70);tap('KeyF');await delay(180);
+  check('Ladle stays in hand when the saucepan is out of reach',{},snap().item==='ladle'&&!snap().usingItem);
+  await release('ladle');
   tap('Escape');await delay(100);document.getElementById('reset').click();await delay(650);
   const after=snap(), drift=Object.entries(initial).map(([id,position])=>Math.hypot(...after.items[id].map((v,i)=>v-position[i])));
   check('Restart restores all loose items and releases both hands',{restoredObjects:drift.length,maxDriftMm:+(1000*Math.max(...drift)).toFixed(1)},

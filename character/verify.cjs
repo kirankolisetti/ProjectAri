@@ -272,7 +272,7 @@ function verifyFingerWidths(ari,T,{fingerSections,measureFingerSections}){
   console.log('Finger shaft width change across approach, closure, sip and release: thumb '+thumb.toFixed(2)+'%, all five digits at most '+worst.toFixed(2)+'%. Digit lengths and scales fixed.');
 }
 
-function verifySip(ari, THREE) {
+function verifySip(ari, THREE, {wristRings,measureWristRings,handGeometry}) {
   const face = ari.root.getObjectByName('Skin');
   const bones = ari.root.getObjectByName('Skin').skeleton.bones;
   const shoulder = bones.find(bone => bone.name.endsWith('RightArm'));
@@ -280,7 +280,8 @@ function verifySip(ari, THREE) {
   const shoulderPoint = new THREE.Vector3(), elbowPoint = new THREE.Vector3();
   const center = new THREE.Vector3(), lip = new THREE.Vector3(), tilt = new THREE.Quaternion();
   const up = new THREE.Vector3(0,1,0), axis = new THREE.Vector3();
-  let maxGap = 0;
+  const wrist=wristRings(face).filter(r=>r.name==='RightWrist');
+  let maxGap=0,minWrist=100,maxWristBend=0;
   for (const fps of [30,60,120]) {
     ari.root.position.set(2.4,.08,-1.3);
     ari.root.rotation.y += .87;
@@ -302,6 +303,10 @@ function verifySip(ari, THREE) {
         maxGap = Math.max(maxGap,gap);
         assert.ok(angle>.55 && angle<.83,'Tumbler tipping angle at lip');
         assert.ok(elbowPoint.z-shoulderPoint.z>.15,'Drinking elbow folded behind the shoulder');
+        if(frame%4===0){
+          minWrist=Math.min(minWrist,measureWristRings(face,wrist)[0].minPct);
+          maxWristBend=Math.max(maxWristBend,handGeometry(face,'Right').wristAngle);
+        }
       }
       if (frame===fps*3) {
         assert.ok(angle < .001,'Finished sip left the tumbler tilted');
@@ -310,6 +315,8 @@ function verifySip(ari, THREE) {
     }
   }
   assert.ok(maxGap<.006,'Drinking rim missed the fitted lip by '+maxGap.toFixed(4)+' m');
+  console.log('Full sip wrist contour '+minWrist.toFixed(2)+'% of bind, bend '+maxWristBend.toFixed(2)+' degrees.');
+  assert.ok(minWrist>83&&maxWristBend<43,'The wrist folded at lip contact');
   console.log('Sip contact at 30/60/120 Hz: maximum lower-lip to rim gap '+(maxGap*100).toFixed(2)+' cm; returned upright.');
 }
 
@@ -344,9 +351,10 @@ async function verify() {
     }
     console.log('Stationary +90/−180/fast +180 at '+fps+' Hz, cumulative support-foot travel in cm: '+distances.join(' / '));
   }
-  verifySip(await createAri(),THREE);
+  const gripMeasures=await import(new URL('character/grip-measure.mjs',base).href);
+  verifySip(await createAri(),THREE,gripMeasures);
   verifyGrip(await createAri(),THREE,measureTumblerGrip);
-  verifyFingerWidths(await createAri(),THREE,await import(new URL('character/grip-measure.mjs',base).href));
+  verifyFingerWidths(await createAri(),THREE,gripMeasures);
 
   for (const speed of [.6, 1.4, 2.2]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');

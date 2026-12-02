@@ -1,4 +1,4 @@
-import {seatContact} from './seat-contact.mjs';
+import {seatContact,lapContact} from './seat-contact.mjs';
 // Run with Node 22.15+ using node tests/input.mjs. Set DOOR_TEST_HZ to
 // 30, 60 (default) or 120 to repeat the door and cup measurements. The game, DOM event
 // handlers, character rig, animation, geometry and simulation are production
@@ -46,6 +46,13 @@ function checkSeatContact(id) {
   assert.ok(m.seat.supported>0 && Math.abs(m.seat.gapMm)<6, id+' loaded seat '+JSON.stringify(m));
   assert.ok(id==='bed'?state.recline===0:Math.abs(m.back.gapMm)<7 && m.back.supported>0, id+' back contact '+JSON.stringify(m));
   assert.ok(state.compression>(id==='sofa'?.045:.030));
+  for(const side of ['Right','Left']){
+    const lap=lapContact(drawnScene.getObjectByName('Ari Kale'),side);
+    const fingertips=['HandIndex3','HandMiddle3','HandRing3','HandPinky3'].map(n=>lap[n]).filter(Number.isFinite);
+    const nearest=Math.min(...fingertips);
+    console.log('Lap support',id,side,JSON.stringify(lap));
+    assert.ok(lap.Hand!==null && Math.abs(lap.Hand)<8 && Math.abs(nearest)<9, id+' '+side+' unsupported palm or fingers');
+  }
   console.log('PASS '+id+' loaded garment contact: '+JSON.stringify(m));
 }
 

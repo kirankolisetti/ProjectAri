@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {createHousehold} from './household.mjs';
+import {roomAt} from './apartment.mjs';
+import {createHousehold,stirringPot} from './household.mjs';
 
 const smooth=T.MathUtils.smoothstep;
 const stationary={vx:0,vz:0};
@@ -11,8 +12,15 @@ const landings=[
 
 export function createHandling(sim,scene,kit){
   const props=createHousehold(sim,scene,kit);
+  const screen=scene.getObjectByName('Television screen').getWorldPosition(new T.Vector3());
+  const pot=new T.Vector3(stirringPot.x,stirringPot.y+stirringPot.rimHeight,stirringPot.z);
+  const pickupFrame=new T.Quaternion(),lengthAxis=new T.Vector3(),palmDown=new T.Vector3(),acrossHandle=new T.Vector3();
+  const aimBasis=new T.Matrix4(),aimQ=new T.Quaternion(),axis=new T.Vector3(),bowl=new T.Vector3();
+  const bowlOffset=new T.Vector3(0,0,.112),up=new T.Vector3(0,1,0);
+  let useTarget=null,carryTuck=0,placementLift=0;
   let age=0, useTime=-1, used=false, returnGrip=null, releaseAge=0;
   const position=new T.Vector3(),rotation=new T.Quaternion(), frameQ=new T.Quaternion();
+  const placeStart=new T.Vector3(),placeStartQ=new T.Quaternion(),releasedFrame=new T.Quaternion();
   const from=new T.Vector3(), fromQ=new T.Quaternion(), angles=new T.Euler();
   const solved=new T.Vector3(), solvedQ=new T.Quaternion(), socketFrame=new T.Quaternion();
   const points=[new T.Vector3(),new T.Vector3()],middle=new T.Vector3();
@@ -21,9 +29,16 @@ export function createHandling(sim,scene,kit){
     label:'Pick up '+o.spec.name,get x(){return o.mesh.position.x;},get z(){return o.mesh.position.z;},
     getTarget(){middle.set(0,0,0);for(let i=0;i<o.sockets.length;i++)middle.add(props.socket(o,i,points[i]));return middle.multiplyScalar(1/o.sockets.length);}
   }));
-  function drop(p){if(!props.held)return;if(props.held.powerButton)props.held.powerButton.position.y=.0097;returnGrip=props.held;releaseAge=0;from.copy(position);fromQ.copy(rotation);props.release(p);age=0;useTime=-1;}
-  function reset(){props.reset();age=0;useTime=-1;returnGrip=null;releaseAge=0;}
-  function use(){if(!props.held?.spec.use || useTime>=0)return false;useTime=0;used=false;return true;}
+  function drop(p){if(!props.held)return;if(props.held.powerButton)props.held.powerButton.position.y=.0097;returnGrip=props.held;releasedFrame.copy(frameQ);releaseAge=0;from.copy(position);fromQ.copy(rotation);props.release(p);age=0;useTime=-1;}
+  function reset(){props.reset();carryTuck=0;placementLift=0;age=0;useTime=-1;returnGrip=null;releaseAge=0;useTarget=null;}
+  function use(player){
+    const o=props.held;
+    if(!o?.spec.use||useTime>=0)return;
+    if(o.id==='ladle' && Math.hypot(player.x-pot.x,player.z-pot.z)>.66)return 'Move closer to the open saucepan';
+    if(o.id==='remote' && roomAt(player.x,player.z).id!=='living')return 'The TV is in the living room';
+    useTarget=o.id==='remote'?screen:o.id==='ladle'?pot:null;
+    useTime=0;used=false;
+  }
   function landing(p){
     const o=props.held;
     if(!o)return null;
@@ -56,36 +71,97 @@ export function createHandling(sim,scene,kit){
     }
     return null;
   }
-  function prepare(dt,actor,gesture,seated,manualSpeed){
+  function prepare(dt,actor,gesture,seated,manualSpeed,approach){
     const o=props.held||gesture?.a.item||returnGrip;
     if(!o)return null;
     objectGrip.sockets=o.sockets;objectGrip.grasp=o.spec.grasp;frameQ.fromArray(o.spec.frame);objectGrip.press=0;
+    if(o.id==='ladle'){
+      if(!props.held && gesture?.a.kind==='item'){
+        // A resting shaft can roll on the counter or floor. Approach from above,
+        // then roll into the working grip about its long axis after lift-off.
+        lengthAxis.set(0,0,1).applyQuaternion(o.mesh.quaternion);
+        palmDown.set(0,-1,0).addScaledVector(lengthAxis,lengthAxis.y);
+        if(palmDown.lengthSq()>.02){
+          palmDown.normalize();acrossHandle.crossVectors(lengthAxis,palmDown);
+          pickupFrame.setFromRotationMatrix(aimBasis.makeBasis(acrossHandle,lengthAxis,palmDown));
+          pickupFrame.premultiply(solvedQ.copy(o.mesh.quaternion).invert());
+        }else pickupFrame.copy(frameQ);
+        frameQ.copy(pickupFrame);
+      }else if(props.held){
+        solvedQ.copy(frameQ);frameQ.copy(pickupFrame).slerp(solvedQ,smooth(age,.08,.72));
+      }
+    }
     if(props.held){
       age+=dt;
       let motion=0;
       if(useTime>=0){
-        useTime+=dt;motion=smooth(useTime,0,.38)*(1-smooth(useTime,.68,1.15));
-        if(useTime>=1.15)useTime=-1;
+        const end=o.id==='ladle'?2.08:1.32;
+        const facing=useTarget?Math.atan2(useTarget.x-actor.root.position.x,useTarget.z-actor.root.position.z):actor.root.rotation.y;
+        if(useTime>0 || seated || Math.cos(facing-actor.root.rotation.y)>.94)useTime+=dt;
+        motion=smooth(useTime,0,.39)*(1-smooth(useTime,end-.40,end));
+        if(useTime>=end){useTime=-1;useTarget=null;}
+
       }
       position.fromArray(o.spec.carry);position.y-=seated*(o.id==='bucket'||o.id==='case'?.14:.32);
-      angles.set(0,0,0,'YXZ');
-      if(o.id==='remote'){angles.x=-.17*motion;objectGrip.press=smooth(useTime,.26,.46)*(1-smooth(useTime,.56,.76));o.powerButton.position.y=.0097-.0011*objectGrip.press;}
-      if(o.id==='book'||o.id==='bottle'){position.y+=.16*motion;angles.x=-.46*motion;angles.y=.33*motion;}
-      if(o.id==='ladle'){
-        const theta=2*Math.PI*smooth(useTime,.15,.88);
-        position.x+=.055*motion*Math.cos(theta);position.z+=.055*motion*Math.sin(theta);
-        angles.x=.43*motion;angles.z=.16*motion*Math.sin(theta);
+      const carry=o.spec.carryEuler;angles.set(carry?.[0]??0,carry?.[1]??0,carry?.[2]??0,'YXZ');
+      if(o.id==='remote'){
+        position.z+=.14*motion;position.y+=.17*motion;
+        objectGrip.press=smooth(useTime,.40,.56)*(1-smooth(useTime,.76,.94));
+        o.powerButton.position.y=.0097-.0011*objectGrip.press;
       }
+      if(o.id==='book'||o.id==='bottle'){position.y+=.16*motion;angles.x-=.46*motion;angles.y+=.33*motion;}
       if(o.id==='bucket'||o.id==='case')angles.x=.10*Math.min(1,manualSpeed)*Math.sin(actor.state.phase*2*Math.PI);
       actor.root.updateWorldMatrix(true,false);position.applyMatrix4(actor.root.matrixWorld);
       rotation.setFromEuler(angles).premultiply(actor.root.getWorldQuaternion(solvedQ));
+      if(o.id==='remote' && useTarget && motion>0){
+        aimQ.setFromRotationMatrix(aimBasis.lookAt(screen,position,up));
+        rotation.slerp(aimQ,motion);
+      }
+      if(o.id==='ladle' && useTarget && motion>0){
+        // Move above the opening first. Lower the bowl through the clear centre,
+        // describe one circle, then lift above the rim before drawing it back.
+        const descend=smooth(useTime,.43,.67)*(1-smooth(useTime,1.53,1.78));
+        const orbit=2*Math.PI*smooth(useTime,.69,1.51);
+        const approach=smooth(useTime,0,.41)*(1-smooth(useTime,1.80,2.08));
+        const yaw=actor.root.rotation.y+.10*Math.sin(orbit)*descend;
+        aimQ.setFromEuler(angles.set(1.12+.055*Math.cos(orbit)*descend,yaw,.08*Math.sin(orbit)*descend,'YXZ'));
+        bowl.set(pot.x+.032*descend*Math.cos(orbit),pot.y+.069-.117*descend,pot.z+.032*descend*Math.sin(orbit));
+        bowl.sub(axis.copy(bowlOffset).applyQuaternion(aimQ));
+        position.lerp(bowl,approach);rotation.slerp(aimQ,approach);
+      }
+      if(o.id==='bucket'||o.id==='case'){
+        const width=o.id==='bucket'?.215:.118;
+        axis.set(actor.root.position.x,position.y,actor.root.position.z);
+        const reach=sim.castSegment(axis,position,width,{filter:'blocksProps'});
+        const ahead=bowl.set(Math.sin(actor.root.rotation.y),0,Math.cos(actor.root.rotation.y)).multiplyScalar(.56).add(position);
+        const travel=sim.castSegment(position,ahead,width,{filter:'blocksProps'});
+        const needed=1-smooth(Math.min(reach,travel),.60,1);
+        carryTuck=T.MathUtils.lerp(carryTuck,needed,1-Math.exp(-dt*(needed>carryTuck?18:3.5)));
+        if(carryTuck>.001){
+          bowl.set(-.112,o.spec.carry[1]-.14*seated+.043,.279).applyMatrix4(actor.root.matrixWorld);
+          position.lerp(bowl,carryTuck);
+        }
+      }
       const lift=smooth(age,0,o.id==='box'?.84:.58);
-      position.lerpVectors(from,position,lift);rotation.slerpQuaternions(fromQ,rotation,lift);
+      position.lerpVectors(from,position,lift);rotation.slerpQuaternions(fromQ,solvedQ.copy(rotation),lift);
       // Clear the supporting surface vertically before sweeping sideways.
       position.y+=.075*Math.sin(lift*Math.PI);
+      // A low carton can meet the table edge before the feet reach the final
+      // stance. Raise the load while taking the last step towards the support.
+      const placing=approach?.kind==='put'?approach:gesture?.a.kind==='put'?gesture.a:null;
+      const liftTo=placing?Math.max(0,placing.target.y+.053-position.y):0;
+      placementLift=T.MathUtils.lerp(placementLift,liftTo,1-Math.exp(-12*dt));
+      position.y+=placementLift;
       if(gesture?.a.kind==='put'&&!gesture.applied){
-        const transfer=smooth(gesture.time,0,.80);
-        position.lerp(gesture.a.target,transfer);rotation.slerp(solvedQ.setFromAxisAngle(T.Object3D.DEFAULT_UP,gesture.a.yaw??0),transfer);
+        if(!gesture.startedPlace){
+          placeStart.copy(o.mesh.position);placeStartQ.copy(o.mesh.quaternion);gesture.startedPlace=true;
+        }
+        const t=gesture.time,goal=gesture.a.target,across=smooth(t,.27,.69);
+        const clearance=Math.max(placeStart.y,goal.y)+.053;
+        position.lerpVectors(placeStart,goal,across);
+        position.y=T.MathUtils.lerp(placeStart.y,clearance,smooth(t,0,.26));
+        position.y=T.MathUtils.lerp(position.y,goal.y,smooth(t,.70,.96));
+        rotation.copy(placeStartQ).slerp(solvedQ.setFromAxisAngle(up,gesture.a.yaw??0),across);
       }
       props.constrain(o,position,rotation);objectGrip.amount=objectGrip.closure=1;
     }else if(gesture?.a.kind==='item'&&!gesture.applied){
@@ -93,20 +169,21 @@ export function createHandling(sim,scene,kit){
       const t=gesture.time;objectGrip.amount=smooth(t,.08,.52);
       objectGrip.closure=smooth(t,.42,.73);
     }else if(returnGrip){
-      releaseAge+=dt;position.copy(from);rotation.copy(fromQ);
+      releaseAge+=dt;position.copy(from);rotation.copy(fromQ);frameQ.copy(releasedFrame);
       objectGrip.amount=1-smooth(releaseAge,.09,.32);objectGrip.closure=1-smooth(releaseAge,0,.18);
       if(releaseAge>=.32){returnGrip=null;return null;}
     }else return null;
     return objectGrip;
   }
   function after(actor,grip,gesture,toggleTV){
+    props.carryBase.copy(actor.root.position);
     if(!grip)return;
     const o=props.held||gesture?.a.item;
     if(!o)return;
     if(!props.held && gesture?.a.kind==='item' && !gesture.applied && grip.closure>.998){
       const contacts=o.sockets.map((_,i)=>actor.getObjectSocket(grip,i,points[i],socketFrame));
       if(props.take(o,contacts)){
-        age=0;from.copy(o.mesh.position);fromQ.copy(o.mesh.quaternion);
+        age=0;carryTuck=0;placementLift=0;from.copy(o.mesh.position);fromQ.copy(o.mesh.quaternion);
         gesture.applied=true;gesture.latchTime=gesture.time;
       }
     }else if(props.held){
@@ -118,10 +195,13 @@ export function createHandling(sim,scene,kit){
           toggleTV();used=true;
         }
       }
-      if(gesture?.a.kind==='put'&&!gesture.applied&&gesture.time>.78 && solved.distanceTo(gesture.a.target)<.035){
+      if(gesture?.a.kind==='put'&&!gesture.applied&&gesture.time>.92 && solved.distanceTo(gesture.a.target)<.009){
+        const gaps=o.sockets.map((_,i)=>actor.getObjectSocket(grip,i,points[i],socketFrame).distanceTo(props.socket(o,i,middle)));
+        if(gaps.some(g=>g>.008))return;
+        o.setDownGapsMm=gaps.map(g=>1000*g);
         drop(stationary);gesture.applied=true;gesture.latchTime=gesture.time;
       }
     }
   }
-  return {props,picks,prepare,after,reset,drop,use,landing,stance,get using(){return useTime>=0;},get grip(){return objectGrip;}};
+  return {props,picks,prepare,after,reset,drop,use,landing,stance,get bulky(){return props.held?.blocker && age>.87;},get target(){return useTime>=0?useTarget:null;},get using(){return useTime>=0;},get useTime(){return useTime;},screen,pot,get grip(){return objectGrip;}};
 }
