@@ -31,11 +31,32 @@
   </footer>
 </main>
 <script>
-const video=document.querySelector('video');
-for(const button of document.querySelectorAll('button[data-at]')){
-  button.addEventListener('click',()=>{
-    video.currentTime=Number(button.dataset.at);
-    video.play().catch(()=>video.focus());
+const video = document.querySelector('video');
+const filmURL = video.src;
+let bufferedFilm;
+let selectedChapter;
+
+async function bufferFilm() {
+  // Basic static servers return the entire movie even when the browser requests a byte range.
+  const response = await fetch(filmURL);
+  if (!response.ok) throw new Error(`Video request failed (${response.status})`);
+  return URL.createObjectURL(await response.blob());
+}
+
+for (const button of document.querySelectorAll('button[data-at]')) {
+  button.addEventListener('click', async () => {
+    selectedChapter = button;
+    const time = Number(button.dataset.at);
+    const ranges = video.seekable;
+    if (!bufferedFilm && time > 0 && /^https?:/.test(filmURL) &&
+        (!ranges.length || ranges.end(ranges.length - 1) < time)) {
+      bufferedFilm = bufferFilm().catch(() => { bufferedFilm = undefined; });
+    }
+    const localURL = await bufferedFilm;
+    if (selectedChapter !== button) return;
+    if (localURL && video.src !== localURL) video.src = localURL;
+    video.currentTime = time;
+    video.play().catch(() => video.focus());
   });
 }
 </script>
