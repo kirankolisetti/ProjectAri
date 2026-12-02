@@ -1,0 +1,321 @@
+import * as T from 'three'
+import {setupUI} from './ui.mjs'
+import {createAri} from './character/ari.js'
+import {ApartmentSimulation} from './simulation.mjs'
+import {roomAt,spawn,tumblerSpawn,buildApartment} from './world/apartment.mjs'
+import {buildLiving} from './world/living.mjs'
+import {buildWetrooms} from './world/wetrooms.mjs'
+import {bakeIndirect} from './world/indirect.mjs'
+import {createFloorReflection} from './world/floor-reflection.mjs'
+import {createKit} from './world/kit.mjs'
+import {createRenderer,lightApartment,batchRoomMeshes} from './world/rendering.mjs'
+
+const canvas=document.querySelector('#view'), keys=new Set()
+const ui=setupUI({start:()=>play(),pause:()=>pause(),resume:()=>play(),reset:()=>restart(),interact:()=>interact(),cycleView:()=>cycleView()})
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
+let renderer,display,ari,kit,sim,cupMesh,floorReflection,state='loading'
+let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
+let seat,seatAmount=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
+const actions=[],updates=[],pHand=new T.Vector3(),reach=new T.Vector3()
+const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
+let cameraDistance=2.3, cameraFresh=true
+const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyC','Escape'])
+const ignoreFurniture=[]
+const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
+const clamp=T.MathUtils.clamp
+function angleDiff(a,b){return Math.atan2(Math.sin(b-a),Math.cos(b-a))}
+function face(v,dt){const d=angleDiff(bodyYaw,v),step=clamp(d,-dt*5.5,dt*5.5);bodyYaw+=step;turnVelocity=dt?step/dt:0}
+function releaseInputs(){
+  keys.clear();ui.touch.x=ui.touch.z=0
+  if(drag && canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id)
+  drag=null
+}
+function play(){
+  if(!ari||!['ready','paused'].includes(state))return
+  state='playing';last=performance.now();releaseInputs();ui.playing();canvas.focus({preventScroll:true})
+}
+function pause(){
+  if(state!=='playing')return
+  state='paused';releaseInputs();ui.paused()
+}
+function restart(){
+  if(!ari)return
+  sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
+  for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on)}
+  seat=null;gesture=null;task=null;seatAmount=0;standingUp=false
+  firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraFresh=true
+  ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
+  state='paused';play()
+}
+function cycleView(){
+  if(state!=='playing')return
+  firstPerson=!firstPerson;cameraFresh=true
+  if(firstPerson){yaw=bodyYaw-Math.PI;pitch=.035}
+  else pitch=.21
+  ui.toast(firstPerson?'First person':'Third person')
+}
+window.addEventListener('keydown',e=>{
+  if(!activeKeys.has(e.code)||document.querySelector('dialog[open]'))return
+  if(state!=='playing'){
+    if(state==='paused'&&e.code==='Escape'&&!e.repeat){e.preventDefault();play()}
+    return
+  }
+  e.preventDefault();keys.add(e.code)
+  if(e.repeat)return
+  if(e.code==='Escape')pause()
+  if(e.code==='KeyC')cycleView()
+  if(e.code==='KeyE')interact()
+})
+window.addEventListener('keyup',e=>keys.delete(e.code))
+window.addEventListener('blur',()=>{releaseInputs();pause()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseInputs();pause()}})
+canvas.addEventListener('pointerdown',e=>{
+  if(state!=='playing'||drag||e.button!==0)return
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);canvas.focus()
+})
+canvas.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  yaw-=(e.clientX-drag.x)*.005;pitch=clamp(pitch+(e.clientY-drag.y)*.004,-.70,.90)
+  drag.x=e.clientX;drag.y=e.clientY
+})
+for(const name of ['pointercancel','pointerup','lostpointercapture'])canvas.addEventListener(name,e=>{if(drag?.id===e.pointerId)drag=null})
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();releaseInputs();state='lost';ui.fail('The graphics context was interrupted. Reload to return to the apartment.')
+})
+function padInput(dt){
+  const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p&&p.connected)
+  if(!pad){downButtons=[];return {x:0,z:0,run:false}}
+  const buttons=pad.buttons.map(b=>b.pressed),press=i=>buttons[i]&&!downButtons[i]
+  if(!document.querySelector('dialog[open]')){
+    if(press(9)){if(state==='playing')pause();else if(state==='paused'||state==='ready')play()}
+    else if(state==='playing'){if(press(0))interact();if(press(3))cycleView()}
+    else if(state==='ready'&&press(0))play()
+  }
+  downButtons=buttons
+  const axis=i=>{const a=pad.axes[i]||0;return Math.abs(a)>.18?Math.sign(a)*(Math.abs(a)-.18)/.82:0}
+  if(state==='playing'){yaw-=axis(2)*dt*2.35;pitch=clamp(pitch+axis(3)*dt*1.6,-.7,.9)}
+  return {x:axis(0),z:axis(1),run:buttons[4]}
+}
+function label(a){return typeof a.label==='function'?a.label(a.on):a.label}
+function targetOf(a){
+  return a.getTarget?.()||a.reachTarget||a.target||a.reach||{x:a.x,y:1.04,z:a.z}
+}
+function visibleFromPlayer(a){
+  if(a.kind==='cup')return roomAt(a.x,a.z).id===roomAt(sim.player.x,sim.player.z).id
+  const p=sim.player,t=targetOf(a)
+  if(!a.getTarget && roomAt(a.x,a.z).id!==roomAt(p.x,p.z).id)return false
+  const from={x:p.x,y:p.y+1.19,z:p.z},to={x:t.x,y:t.y??1.04,z:t.z}
+  return sim.castSegment(from,to,0,{ignoreIds:[...ignoreFurniture,a.id]})>.92
+}
+const cupAction={id:'tumbler',kind:'cup',radius:1.06,label:'Pick up steel tumbler',x:0,z:0,getTarget:()=>sim.tumbler}
+function nearest(){
+  if(sim.tumbler.held)return {id:'release',label:'Release steel tumbler',kind:'drop'}
+  cupAction.x=sim.tumbler.x;cupAction.z=sim.tumbler.z
+  let best=null,score=Infinity
+  for(const a of [...actions,cupAction]){
+    const p=sim.player,dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz)
+    if(d>a.radius||!visibleFromPlayer(a))continue
+    const front=d>.01?(dx*Math.sin(bodyYaw)+dz*Math.cos(bodyYaw))/d:1
+    const cost=d/a.radius+(1-front)*.12
+    if(cost<score){score=cost;best=a}
+  }
+  return best
+}
+function clearStance(x,z){
+  return !sim.querySolid({x,y:sim.player.y+.17,z},sim.player.radius,1.50)
+}
+function clearWay(a,b){
+  const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.075))
+  for(let i=1;i<=n;i++)if(!clearStance(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return false
+  return true
+}
+// Local steering only for the final step into a seat or to reach a handle.
+function approachRoute(goal){
+  const p=sim.player
+  if(clearWay(p,goal))return [goal]
+  let route=null,length=Infinity
+  for(let j=0;j<16;j++){
+    const theta=j*Math.PI/8
+    for(const r of [.35,.65,.95]){
+      const mid={x:p.x+r*Math.cos(theta),z:p.z+r*Math.sin(theta)}
+      const len=r+Math.hypot(mid.x-goal.x,mid.z-goal.z)
+      if(len<length && clearWay(p,mid) && clearWay(mid,goal)){route=[mid,goal];length=len}
+    }
+  }
+  return route
+}
+function findStance(a){
+  if(a.approach)return a.approach
+  const p=sim.player,t=targetOf(a)
+  let best=null,cost=Infinity
+  const preferredAngle=Math.atan2(p.z-t.z,p.x-t.x)
+  for(const offset of [0,.30,-.30,.60,-.60,.95,-.95,1.35,-1.35,1.8,-1.8,2.4,-2.4,Math.PI]){
+    for(const r of [.45,.53,.61]){
+      const x=t.x+r*Math.cos(preferredAngle+offset),z=t.z+r*Math.sin(preferredAngle+offset)
+      const d=Math.hypot(x-p.x,z-p.z)+.05*Math.abs(offset)
+      if(d<cost&&clearStance(x,z)&&clearWay(p,{x,z})){best={x,z};cost=d}
+    }
+  }
+  return best
+}
+function interact(){
+  if(state!=='playing' || task || gesture)return
+  if(seat){
+    if(!standingUp){standingUp=true;ui.prompt('')}
+    return
+  }
+  const a=nearest();if(!a)return
+  if(a.kind==='drop'){
+    ari.getHandPosition(pHand);sim.drop(pHand,{x:sim.player.vx,y:-.06,z:sim.player.vz});return
+  }
+  const end=findStance(a),route=end&&approachRoute(end)
+  if(!route){ui.toast('Step closer to '+(a.kind==='cup'?'the tumbler':'the control'));return}
+  task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z}}
+}
+function beginContact(a,origin){
+  if(a.kind==='seat'){seat=a;standingUp=false;seatAmount=0;return}
+  const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
+  gesture={a,time:0,applied:false,retreat:a.retreat?.(origin)}
+}
+function move(dt,pad){
+  const p=sim.player
+  let x=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+ui.touch.x+pad.x
+  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+ui.touch.z+pad.z
+  const manual=Math.hypot(x,z)>.09
+  yaw+=dt*1.88*(Number(keys.has('ArrowLeft'))-Number(keys.has('ArrowRight')))
+  if(manual&&task)task=null
+  if(manual&&gesture&&!gesture.applied)gesture=null
+  const cos=Math.cos(yaw),sin=Math.sin(yaw)
+  let dx=x*cos+z*sin,dz=-x*sin+z*cos
+  let run=keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run
+  if(task){
+    task.age+=dt
+    const wp=task.route[0],ox=wp.x-p.x,oz=wp.z-p.z,d=Math.hypot(ox,oz)
+    if(d<.043){task.route.shift();if(!task.route.length){const end=task;task=null;if(!end.retreat)beginContact(end.a,end.origin)}dx=dz=0}
+    else if(task.age>4.1){task=null;ui.toast('Move closer and try again');dx=dz=0}
+    else{const gain=Math.min(.88,d*4);dx=gain*ox/d;dz=gain*oz/d;run=false}
+  }
+  const locked=Boolean(seat||gesture)
+  ari.getHandPosition(pHand);sim.advance(dt,{x:dx,z:dz,run,locked,hand:pHand})
+  turnVelocity=0
+  if(seat)face(seat.seat.yaw,dt)
+  else if(task?.retreat){const t=targetOf(task.a);face(Math.atan2(t.x-p.x,t.z-p.z),dt)}
+  else if(gesture)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
+  else if(firstPerson)face(yaw+Math.PI,dt)
+  else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
+  let y=p.y,xx=p.x,zz=p.z
+  if(seat){
+    seatAmount=clamp(seatAmount+dt*(standingUp?-1.65:1.65),0,1)
+    const t=seatAmount*seatAmount*(3-2*seatAmount)
+    xx=T.MathUtils.lerp(p.x,seat.seat.x,t);zz=T.MathUtils.lerp(p.z,seat.seat.z,t)
+    if(standingUp&&seatAmount===0){seat=null;standingUp=false}
+  }
+  let reachAmount=0
+  if(gesture){
+    gesture.time+=dt
+    const t=gesture.time
+    reachAmount=T.MathUtils.smoothstep(t,.02,.40)*(1-T.MathUtils.smoothstep(t,.63,1.03))
+  }
+  ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
+  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
+    reach:reachAmount,reachTarget:gesture?reach:undefined,turnRate:turnVelocity})
+  ari.getHandPosition(pHand)
+  if(gesture && !gesture.applied && gesture.time>=.52){
+    const a=gesture.a
+    if(a.kind==='cup'){
+      if(!sim.pickup(pHand,.16))ui.toast('Move to the open side of the tumbler')
+    }else{a.on=!a.on;a.onChange?.(a.on)}
+    gesture.applied=true
+  }
+  if(gesture?.retreat && gesture.time>=.74){
+    const route=approachRoute(gesture.retreat)
+    if(route)task={a:gesture.a,route,age:0,retreat:true}
+    gesture=null
+  }else if(gesture?.time>=1.06)gesture=null
+  if(sim.tumbler.held)sim.followHand(pHand)
+  const cup=sim.tumbler
+  cupMesh.position.set(cup.x,cup.y,cup.z);cupMesh.quaternion.copy(cup.quaternion)
+  ui.room(roomAt(xx,zz).name)
+  candidate=!(task||gesture||seat)?nearest():null
+  ui.prompt(seat&&!standingUp?'Stand up':candidate?label(candidate):'')
+}
+function positionCamera(dt){
+  const pos=ari.root.position, sit=seatAmount
+  camera.aspect=display.resize()
+  const anchorY=firstPerson?1.655:1.23
+  cameraAnchor.set(pos.x,pos.y+anchorY-.40*sit,pos.z)
+  if(firstPerson){
+    camera.position.copy(cameraAnchor)
+    cameraAim.set(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).add(cameraAnchor)
+    camera.lookAt(cameraAim);camera.fov=67;camera.layers.set(0)
+  }else{
+    const flat=2.27*Math.cos(pitch)
+    cameraEnd.set(Math.sin(yaw)*flat,Math.sin(pitch)*2.27+.18,Math.cos(yaw)*flat).add(cameraAnchor)
+    const safe=sim.castSegment(cameraAnchor,cameraEnd,.095)
+    const allowed=Math.max(.025,cameraEnd.distanceTo(cameraAnchor)*safe-.045)
+    cameraDistance=cameraFresh?allowed:Math.min(allowed,damp(cameraDistance,allowed,9,dt))
+    const nearHead=cameraDistance<.49
+    if(nearHead){
+      // Crossing a doorway with a wall behind the camera uses Ari's eye line.
+      armAnchor.set(pos.x,pos.y+1.61-.40*sit,pos.z)
+      camera.position.copy(armAnchor)
+      cameraAim.set(-Math.sin(yaw),-.08-Math.sin(pitch)*.45,-Math.cos(yaw)).add(armAnchor)
+      camera.layers.set(0);camera.fov=64;camera.lookAt(cameraAim)
+    }else{
+      camera.position.copy(cameraEnd).sub(cameraAnchor).normalize().multiplyScalar(cameraDistance).add(cameraAnchor)
+      cameraAim.copy(cameraAnchor);cameraAim.y-=.08
+      camera.lookAt(cameraAim);camera.layers.enable(1);camera.fov=56
+    }
+  }
+  camera.updateProjectionMatrix();cameraFresh=false
+}
+function frame(now){
+  requestAnimationFrame(frame)
+  const dt=clamp((now-(last||now))*.001,0,.075);last=now
+  const pad=padInput(dt)
+  if(state!=='playing')return
+  clock+=dt
+  // Sustained slow frames reduce fill rate on high-density and integrated displays.
+  slowTime=dt>1/40?slowTime+dt:Math.max(0,slowTime-dt*.65)
+  fastTime=dt<1/55?fastTime+dt:0
+  if(slowTime>2.8 && pixelScale>.76){pixelScale=Math.max(.76,pixelScale-.15);display.setScale?.(pixelScale);slowTime=0}
+  if(fastTime>12 && pixelScale<Math.min(1.35,window.devicePixelRatio||1)){
+    pixelScale=Math.min(1.35,window.devicePixelRatio||1,pixelScale+.1);display.setScale?.(pixelScale);fastTime=0
+  }
+  for(const fn of updates)fn(dt,clock)
+  move(dt,pad);positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
+}
+async function boot(){
+  display=createRenderer(canvas);renderer=display.renderer;kit=createKit(T)
+  sim=new ApartmentSimulation(spawn)
+  const ctx={THREE:T,kit,scene,simulation:sim,updates,
+    solid:(id,x,y,z,w,h,d)=>sim.addBox({id,x,y,z,w,h,d}),
+    action:a=>{a.on=Boolean(a.initial);actions.push(a)}}
+  buildApartment(ctx);buildLiving(ctx);buildWetrooms(ctx)
+  for(const b of sim.boxes)if(!b.id.startsWith('wall-')&&!b.id.endsWith('-door')&&!b.id.endsWith('glazing')&&b.id!=='entry-closed')ignoreFurniture.push(b.id)
+  bakeIndirect(scene,sim,T)
+  floorReflection=createFloorReflection(T,scene,kit.tile(0xe5d7bf,.60))
+  lightApartment(scene);batchRoomMeshes(scene)
+  sim.spawnTumbler(tumblerSpawn)
+  const profile=[[.001,-.058],[.030,-.058],[.031,-.055],[.037,.052],[.038,.056],[.038,.059],[.036,.059],[.035,.054],[.029,-.051],[.001,-.051]]
+  const cupGeo=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),44)
+  cupMesh=new T.Mesh(cupGeo,kit.m.steel);cupMesh.name='Steel water tumbler';cupMesh.castShadow=cupMesh.receiveShadow=true;scene.add(cupMesh);cupMesh.position.copy(tumblerSpawn)
+  ari=await createAri();scene.add(ari.root);ari.root.traverse(o=>{if(o.isMesh)o.layers.set(1)})
+  ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
+  // Both body and room participate in shadows even when viewing through Ari's eyes.
+  scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.camera.layers.enable(1)})
+  camera.layers.enable(1);positionCamera(0)
+  if(renderer.compileAsync)await renderer.compileAsync(scene,camera)
+  display.render(scene,camera)
+  state='ready';ui.ready();requestAnimationFrame(frame)
+  if(new URLSearchParams(location.search).has('qa')){
+    window.apartmentQA={snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),
+      seat:seat?.id,seatAmount,action:candidate?.id,held:sim.tumbler.held,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
+      renderCalls:renderer.info.render.calls,actions:Object.fromEntries(actions.map(a=>[a.id,a.on])),tumblerHeight:sim.tumbler.y})}
+  }
+}
+boot().catch(err=>{
+  console.error(err);state='failed'
+  ui.fail('The 3D apartment could not start. Open the game in a browser with WebGL enabled. '+(err?.message||''))
+})

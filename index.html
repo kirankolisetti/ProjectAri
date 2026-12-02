@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#25271f">
+  <meta name="description" content="Explore Ari’s one-bedroom apartment in Hyderabad.">
+  <title>Ari’s Apartment · Tiny City</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" as="image" href="./assets/reference/02.jpg">
+  <link rel="stylesheet" href="./ui.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/addons/GLTFLoader.js"}}</script>
+</head>
+<body data-state="title">
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-apartment" viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13M2 21h20M7 9.5v2m5-4v2m5 0v2m-10 3v2m10-2v2m-7 5v-6h4v6"/></symbol>
+      <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="1.7"/><path d="m5 16 4-4 3 3 3-4 4 5M7 3h10"/><circle cx="9" cy="10" r=".8"/></symbol>
+      <symbol id="i-controls" viewBox="0 0 24 24"><path d="M7 7h10c2.5 0 4 2.5 4.5 6l.4 3c.3 2.7-2 4-4 2l-2.2-2h-7L6 18c-2 2-4.3.7-4-2l.5-3C3 9.5 4.5 7 7 7Z"/><path d="M7.5 10v4m-2-2h4m6.5.7h.1m2-2h.1"/></symbol>
+      <symbol id="i-enter" viewBox="0 0 24 24"><path d="M3 12h16m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M18 10c0 4-6 10-6 10S6 14 6 10a6 6 0 1 1 12 0Z"/><circle cx="12" cy="10" r="1.7"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4v16m8-16v16"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    </defs>
+  </svg>
+
+  <canvas id="view" tabindex="0" aria-label="Ari’s apartment game, use W A S D to move"></canvas>
+
+  <section class="screen title-screen" id="title-screen" aria-labelledby="title">
+    <div class="title-photo"></div>
+    <div class="title-shade"></div>
+    <header class="title-nav">
+      <div class="wordmark"><svg class="icon"><use href="#i-apartment"/></svg><span>Tiny City</span></div>
+      <nav aria-label="Game information">
+        <button class="nav-link" type="button" data-open="gallery"><svg class="icon"><use href="#i-gallery"/></svg>Photo references</button>
+        <button class="nav-link" type="button" data-open="controls"><svg class="icon"><use href="#i-controls"/></svg>Controls</button>
+      </nav>
+    </header>
+    <main class="title-copy">
+      <p class="where"><svg class="icon"><use href="#i-pin"/></svg>Hyderabad, India</p>
+      <h1 id="title">Ari’s<br>Apartment</h1>
+      <button class="primary" id="start" type="button" disabled><span>Loading apartment…</span><svg class="icon"><use href="#i-enter"/></svg></button>
+      <p class="error" id="load-error" role="alert" hidden></p>
+    </main>
+  </section>
+
+  <section class="hud" id="hud" aria-label="Game controls" hidden>
+    <div class="room-chip"><svg class="icon"><use href="#i-pin"/></svg><span id="room-name">Living room</span></div>
+    <button id="pause-game" class="hud-icon" type="button" aria-label="Pause game" title="Pause (Esc)"><svg class="icon"><use href="#i-pause"/></svg></button>
+    <button class="action-prompt" id="interact" type="button" hidden><kbd>E</kbd><span id="prompt-text"></span></button>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="stick" id="stick" aria-label="Movement joystick"><span id="stick-cap"></span></div>
+    <button id="touch-view" type="button" class="hud-icon touch-view" aria-label="Switch camera view"><svg class="icon"><use href="#i-eye"/></svg></button>
+  </section>
+
+  <section class="screen paused-screen" id="pause-screen" aria-labelledby="pause-heading" hidden>
+    <div class="pause-panel">
+      <div class="wordmark"><svg class="icon"><use href="#i-apartment"/></svg><span>Tiny City</span></div>
+      <h2 id="pause-heading">Paused</h2>
+      <div class="pause-actions">
+        <button class="primary" id="resume" type="button">Resume<svg class="icon"><use href="#i-enter"/></svg></button>
+        <button class="secondary" type="button" data-open="gallery">Photo references<svg class="icon"><use href="#i-gallery"/></svg></button>
+        <button class="secondary" type="button" data-open="controls">Controls<svg class="icon"><use href="#i-controls"/></svg></button>
+        <button class="reset" id="reset" type="button">Restart apartment</button>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="info-dialog" aria-labelledby="dialog-heading">
+    <div class="dialog-header">
+      <h2 id="dialog-heading"></h2>
+      <button type="button" class="close light-icon" id="close-info" aria-label="Close" title="Close (Esc)"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="gallery" hidden>
+      <div id="gallery-grid" class="gallery-grid"></div>
+      <div id="gallery-detail" hidden>
+        <div class="detail-frame"><img id="detail-image" alt=""></div>
+        <div class="detail-nav">
+          <button class="text-button" id="back-grid" type="button">All photos</button>
+          <span id="detail-caption" aria-live="polite"></span>
+          <div class="pagers">
+            <button class="light-icon" id="prev-photo" type="button" aria-label="Previous photo"><svg class="icon"><use href="#i-prev"/></svg></button>
+            <button class="light-icon" id="next-photo" type="button" aria-label="Next photo"><svg class="icon"><use href="#i-next"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="controls" hidden>
+      <div class="control-columns">
+        <section><h3>Keyboard &amp; mouse</h3><dl class="bindings">
+          <div><dt>Move</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
+          <div><dt>Look around</dt><dd>Drag anywhere</dd></div>
+          <div><dt>Turn</dt><dd><kbd>←</kbd><kbd>→</kbd></dd></div>
+          <div><dt>Walk forward / back</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+          <div><dt>Brisk walk</dt><dd><kbd>Shift</kbd> + move</dd></div>
+          <div><dt>Interact</dt><dd><kbd>E</kbd></dd></div>
+          <div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div>
+          <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+        </dl></section>
+        <section><h3>Xbox controller</h3><dl class="bindings">
+          <div><dt>Move</dt><dd>Left stick</dd></div>
+          <div><dt>Look around</dt><dd>Right stick</dd></div>
+          <div><dt>Interact</dt><dd><kbd>A</kbd></dd></div>
+          <div><dt>Brisk walk</dt><dd>Left shoulder</dd></div>
+          <div><dt>Switch camera</dt><dd><kbd>Y</kbd></dd></div>
+          <div><dt>Pause</dt><dd>Menu</dd></div>
+        </dl><h3 class="touch-heading">Touch</h3><p class="touch-help">Drag the left stick to move. Swipe the scene to look around. Tap an action when it appears.</p></section>
+      </div>
+    </div>
+  </dialog>
+  <script type="module" src="./game.mjs"></script>
+</body>
+</html>
