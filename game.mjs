@@ -309,7 +309,7 @@ async function boot(){
   if(renderer.compileAsync)await renderer.compileAsync(scene,camera)
   display.render(scene,camera)
   state='ready';ui.ready();requestAnimationFrame(frame)
-  if(new URLSearchParams(location.search).has('qa')){
+  if(new URLSearchParams(location.search).has('qa') || document.documentElement?.hasAttribute('data-qa-runner')){
     window.apartmentQA={snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),
       seat:seat?.id,seatAmount,action:candidate?.id,held:sim.tumbler.held,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
       renderCalls:renderer.info.render.calls,actions:Object.fromEntries(actions.map(a=>[a.id,a.on])),tumblerHeight:sim.tumbler.y})}

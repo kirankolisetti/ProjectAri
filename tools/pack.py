@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
 OFFLINE = ROOT.parent / 'Aris-Apartment.html'
+OFFLINE_TEST = ROOT.parent / 'ProjectAri-Browser-Test.html'
 TEXT = {'.html', '.css', '.js', '.mjs', '.txt'}
 MEDIA = {'.jpg', '.jpeg', '.png', '.webp', '.svg', '.glb', '.bin', '.woff2', '.ogg', '.wav', '.hdr'}
 MODULES = {'.js', '.mjs'}
@@ -93,16 +94,15 @@ BOOTSTRAP = """
 })();
 </script>"""
 
-def offline_html(runtime):
-    html = runtime['index.html'].read_text()
-    entry = ENTRY.search(html)
-    if not entry or rel('', entry[1]) not in runtime:
+def offline_html(runtime, html):
+    entries = ENTRY.findall(html)
+    if not entries or any(rel('', entry) not in runtime for entry in entries):
         raise ValueError('The playable entry module is missing')
     map_tag = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
     aliases = {name: rel('', path) for name, path in json.loads(map_tag[1])['imports'].items()}
     html = html.replace(map_tag[0], '')
     html = re.sub(r'<link rel="(?:preload|stylesheet)"[^>]*>', '', html)
-    html = html.replace(entry[0], '<script type="module">import ' + json.dumps('apartment/'+rel('',entry[1])) + ';</script>')
+    html = ENTRY.sub(lambda m: '<script type="module">import ' + json.dumps('apartment/'+rel('', m[1])) + ';</script>', html)
     media = {}
     modules = {}
     licenses = {}
@@ -125,18 +125,30 @@ def offline_html(runtime):
                       ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
     return html.replace('</head>', '<script id="apartment-data" type="application/json">'+pack+'</script>'+BOOTSTRAP+'\n</head>')
 
+def write_standalone(path, html):
+    temporary = path.with_suffix('.html.tmp')
+    temporary.write_text(html)
+    temporary.replace(path)
+    print(f'Standalone: {path} ({path.stat().st_size/1048576:.2f} MiB)')
+
 def build():
     runtime = files()
-    standalone = offline_html(runtime)
+    index = runtime['index.html'].read_text()
+    panel = (ROOT/'tests/browser-smoke-panel.html').read_text()
+    if len(ENTRY.findall(index)) != 1:
+        raise ValueError('Expected one playable entry when adding the browser smoke test')
+    test_page = ENTRY.sub(lambda m: panel + m[0], index)
+    test_page = test_page.replace('<html lang="en">', '<html lang="en" data-qa-runner data-qa-status="running">')
+    test_page = re.sub(r'<title>.*?</title>', '<title>ProjectAri · Browser smoke test</title>', test_page, count=1)
+    write_standalone(OFFLINE, offline_html(runtime, index))
+    runtime['browser-smoke.mjs'] = ROOT/'tests/browser-smoke.mjs'
+    write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
     for name, path in runtime.items():
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
-    temporary = OFFLINE.with_suffix('.html.tmp')
-    temporary.write_text(standalone)
-    temporary.replace(OFFLINE)
-    print(f'Static site: {DIST} ({len(runtime)} files)')
-    print(f'Standalone: {OFFLINE} ({OFFLINE.stat().st_size/1048576:.2f} MiB)')
+    (DIST/'qa.html').write_text(test_page)
+    print(f'Static site: {DIST} ({len(runtime)+1} files, including qa.html)')
 
 if __name__ == '__main__':
     build()

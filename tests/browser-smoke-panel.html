@@ -1,0 +1,7 @@
+<aside id="qa-panel" aria-label="Browser smoke test" style="position:fixed;inset:12px 12px auto auto;z-index:10000;box-sizing:border-box;max-width:min(25rem,calc(100vw - 24px));max-height:55dvh;overflow:auto;background:#19291f;color:#fff;padding:.85rem 1rem;border-radius:8px;box-shadow:0 4px 16px #0005;font:1rem/1.4 system-ui,sans-serif">
+      <strong>ProjectAri browser test</strong>
+      <div id="qa-status" role="status" aria-live="polite">Loading browser checks…</div>
+      <details><summary>Test result</summary><pre id="qa-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:.85rem/1.5 monospace"></pre></details>
+      <a id="qa-repeat" href="" hidden style="color:#b3f7c1;text-decoration:underline">Run again</a>
+    </aside>
+    <script type="module" src="./browser-smoke.mjs"></script>
