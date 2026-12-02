@@ -107,6 +107,70 @@ async function verifyMidstance(createAri, THREE) {
   assert.deepEqual(errors, [], 'Sole drift exceeded the 2 cm gate');
 }
 
+async function verifyBraking(createAri, THREE) {
+  for(const deceleration of [8.5,14]){
+    let worst=0;
+    for(const hz of [30,60,120])for(const side of [0,1]){
+      const ari=await createAri(), skin=ari.root.getObjectByName('Skin');
+      const foot=soleMarkers(skin,THREE)[side], yaw=side?-1.29:.67;
+      const point=new THREE.Vector3();
+      const read=()=>skin.getVertexPosition(foot.index,point).applyMatrix4(skin.matrixWorld);
+      ari.root.rotation.y=yaw;
+      const move=speed=>{
+        ari.root.position.x+=Math.sin(yaw)*speed/hz;
+        ari.root.position.z+=Math.cos(yaw)*speed/hz;
+        ari.update(1/hz,{speed});ari.root.updateMatrixWorld(true);
+      };
+      for(let i=0;i<hz*2;i++)move(1.4);
+      const phase=()=>(ari.state.phase+foot.phaseOffset)%1;
+      for(let i=0;i<hz*2 && (phase()<.15 || phase()>.19);i++)move(1.4);
+      assert.ok(phase()>=.15 && phase()<=.19,'Brake must begin during flat midstance');
+      const planted=read().clone();
+      let speed=1.4;
+      for(let i=0;i<Math.ceil(hz*.45);i++){
+        speed=Math.max(0,speed-deceleration/hz);move(speed);
+        const p=read();
+        worst=Math.max(worst,Math.hypot(p.x-planted.x,p.z-planted.z));
+      }
+      let lift=0;
+      for(let i=0;i<hz*2;i++){
+        speed=Math.min(1.4,speed+8.5/hz);move(speed);lift=Math.max(lift,read().y);
+      }
+      assert.ok(lift>.035 && read().distanceTo(planted)>1.8,'Foot did not release on the next walk');
+    }
+    assert.ok(worst<.0025,'Braking moved the supporting sole by '+worst+' m');
+    console.log('Braking at '+deceleration+' m/s², worst planted-sole travel at 30/60/120 Hz: '+(worst*100).toFixed(2)+' cm');
+  }
+}
+
+function verifyNeckline(ari, THREE) {
+  const mesh=ari.root.getObjectByName('Ari neck and collar');
+  assert.equal(mesh.skeleton,ari.root.getObjectByName('Skin').skeleton);
+  const {skinIndex,skinWeight,position}=mesh.geometry.attributes;
+  const indices=mesh.geometry.index, points=[];
+  for(let i=0;i<position.count;i++){
+    let total=0;
+    for(let k=0;k<4;k++){
+      const joint=skinIndex.getComponent(i,k), w=skinWeight.getComponent(i,k);
+      assert.ok(joint>=0 && joint<52 && w>=0 && Number.isFinite(w));
+      total+=w;
+    }
+    assert.ok(Math.abs(total-1)<1e-5,'Neckline weights must sum to one');
+    points.push(new THREE.Vector3());
+  }
+  for(const pose of [{},{seated:1,seatHeight:.48,riseLoad:1,plantForSeat:true},
+          {reach:1,reachTarget:new THREE.Vector3(.23,.08,.35)}]){
+    for(let i=0;i<90;i++)ari.update(1/60,pose);
+    ari.root.updateMatrixWorld(true);
+    for(let i=0;i<points.length;i++)mesh.getVertexPosition(i,points[i]).applyMatrix4(mesh.matrixWorld);
+    for(let i=0;i<indices.count;i+=3){
+      const a=points[indices.getX(i)],b=points[indices.getX(i+1)],c=points[indices.getX(i+2)];
+      assert.ok(Math.max(a.distanceTo(b),a.distanceTo(c),b.distanceTo(c))<.105,'Neckline opened under load');
+    }
+  }
+  console.log('Neckline skinning verified at rest, during the seat transfer and during a floor reach.');
+}
+
 function verifySip(ari, THREE) {
   const face = ari.root.getObjectByName('AriFeatures');
   const bones = ari.root.getObjectByName('Skin').skeleton.bones;
@@ -161,6 +225,8 @@ async function verify() {
   const { createAri } = await import(new URL('character/ari.js', base).href);
   const point = new THREE.Vector3();
   await verifyMidstance(createAri, THREE);
+  await verifyBraking(createAri,THREE);
+  verifyNeckline(await createAri(),THREE);
   for (const fps of [30,60,120]) {
     const distances=[];
     for (const [angle,rate] of [[Math.PI/2,1.88],[-Math.PI,-1.88],[Math.PI,5.5]]) {

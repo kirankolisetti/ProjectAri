@@ -42,7 +42,7 @@ if(fault){
   if(fault.startsWith('lost-')) assert.match(report.message,/graphics context was interrupted/i);
   if(fault==='missing-rig') assert.match(report.message,/missing-test.glb/);
 } else {
-  const count = {apartment:21, tumbler:8, smoke:4, posture:12};
+  const count = {apartment:21, tumbler:8, smoke:4, posture:16};
   assert.equal(report.checks.length,count[scenario]);
 }
 console.log(JSON.stringify(report));

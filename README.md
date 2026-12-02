@@ -47,3 +47,5 @@ The tests exercise simulation, the actual furnished floor plan, gameplay input a
 ## Asset provenance
 
 The user's 16 apartment reference images, a generated Ari character sheet and a generated courtyard view are included in the game. Furnishing textures include sampled reference details. The clothed in-game character is derived from the purchased Realistic Male Base Mesh – Rigged and an existing Tiny City fitted head. The original purchased archive is retained in the owner's workspace. Three.js and cannon-es licenses are included under `vendor/`.
+
+Ari’s portrait turn supplies the face, eyelids, ears, hair and nape texture. The game fits it to the restored `character/ari.glb` at load time. The checked-in atlas is ready to use. To rebuild it from the original headshot and portrait-turn video, run `python3 character/bake_portrait.py headshot.png portrait-turn.mp4` with Pillow, NumPy and FFmpeg available. [Reference analysis, before-and-after views and movement measurements](docs/ari-likeness-motion.md)

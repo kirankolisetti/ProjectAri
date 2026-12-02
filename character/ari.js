@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fitAppearance } from './appearance.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const tau = Math.PI * 2;
@@ -42,18 +43,7 @@ function dress(root, portrait) {
     if (!part.isSkinnedMesh) return;
     part.castShadow = part.receiveShadow = true;
     part.frustumCulled = false;
-    if (part.name === 'AriHead' || part.name === 'AriFeatures') {
-      part.material.map = portrait;
-      part.material.onBeforeCompile = shader => {
-        shader.uniforms.ariSkin = { value: new THREE.Color(0xaa7455) };
-        shader.fragmentShader = 'uniform vec3 ariSkin;\n' + shader.fragmentShader;
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <map_fragment>', 'diffuseColor.rgb *= mix(ariSkin, texture2D(map, vMapUv).rgb, vColor.r);')
-          .replace('#include <color_fragment>', '');
-      };
-      part.material.customProgramCacheKey = () => 'ari-portrait-wrap-1';
-      part.material.needsUpdate = true;
-    } else if (/Cotton|Hem|Cuff|Crew/.test(part.name)) {
+    if (/Cotton|Hem|Cuff|Crew/.test(part.name)) {
       const trousers = /Trouser/.test(part.name);
       part.material.map = garmentPhoto;
       part.material.onBeforeCompile = shader => {
@@ -73,7 +63,7 @@ function dress(root, portrait) {
   });
 }
 
-function createMotion(root, skin) {
+function createMotion(root, skin, appearance) {
   root.updateMatrixWorld(true);
   const named = Object.fromEntries(skin.skeleton.bones.map(bone => [bone.name.replace(/^mixamorig:?/, ''), bone]));
   const rest = new Map(skin.skeleton.bones.map(bone => [bone, {
@@ -164,7 +154,7 @@ function createMotion(root, skin) {
         amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
     }));
     return { s, side, hand, middle, fingers, sole: soleHeights(named[side+'Foot'],s), toe: named[side+'ToeBase'],
-      plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(),
+      plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(), brakePlant:vector(), braking:false,
       palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
       leg: chain(named[side+'UpLeg'], named[side+'Leg'], named[side+'Foot']),
       arm: chain(named[side+'Arm'], named[side+'ForeArm'], hand),
@@ -177,7 +167,7 @@ function createMotion(root, skin) {
   const target = vector(), localTarget = vector(), direction = vector(0,0,1), previous = vector();
   const worldPos = vector(), deltaMove = vector(), inverseQ = quaternion(), q = quaternion(), euler = new THREE.Euler(0,0,0,'YXZ');
   const lipMesh = root.getObjectByName('AriFeatures');
-  const lip = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
+  const lip = vector(), otherEye = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
   const intendedCup = vector(), safeCup = vector();
   const sipFingers = vector(.65,.73,.19).normalize();
   const sipElbowPole = vector(-.84,-1.50,.14), elbowGuide = vector();
@@ -185,9 +175,9 @@ function createMotion(root, skin) {
   let reachIndex = 0;
   let hasPosition = false;
   const lastReachTarget=vector();
-  let hasReachTarget=false, feetAnchored=false, neutralHeadHeight;
+  let hasReachTarget=false, feetAnchored=false;
   const head = named.Head;
-  let lastYaw = root.rotation.y, pivotStep = null;
+  let lastYaw = root.rotation.y, pivotStep = null, previousSpeed = 0;
   const yawDifference = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
 
   // At a standstill the root can turn while the planted ankle stays in the
@@ -245,7 +235,7 @@ function createMotion(root, skin) {
     state.reach = damp(state.reach, reach, 16, dt);
     state.hold = damp(state.hold, options.holding ? 1 : 0, 9, dt);
     state.walk = damp(state.walk, smoothstep(speed, .025, .92) * (1-seated), speed > .05 ? 9 : 12, dt);
-    const fullStride = lerp(.84, 1.40, smoothstep(speed, .7, 2.55));
+    const fullStride = lerp(1.03, 1.46, smoothstep(speed, .48, 1.55)) + .20*smoothstep(speed,1.55,2.65);
     // Shorter steps at creep speed. A stance foot must cover exactly the
     // distance the body travels in its cycle, independent of upper-body sway.
     const stride = Math.min(fullStride, speed * 1.25); // At most 1.25 s per walking cycle.
@@ -280,22 +270,26 @@ function createMotion(root, skin) {
     } else if(state.reach<.001 || reach>0)hasReachTarget=false;
     const lowTarget=hasReachTarget?1-smoothstep(lastReachTarget.y-worldPos.y,.10,1.22):0;
     // Even when the player cancels a reach, the planted legs must lift the body.
-    state.crouch=Math.max(lowTarget*state.reach*(1-sit),state.crouch-2.5*dt);
+    // Load the legs before the fingers extend. Retain a bounded recovery after
+    // an interrupted reach, including when the original target disappears.
+    state.crouch=Math.max(lowTarget*smoothstep(state.reach,0,.90)*(1-sit),state.crouch-1.95*dt);
     const crouch=state.crouch;
-    const seatHinge=plantForSeat?Math.sin(Math.PI*seated):0;
+    const riseLoad=clamp(options.riseLoad||0,0,1);
+    const seatHinge=plantForSeat?Math.max(Math.sin(Math.PI*seated),riseLoad):0;
     const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
     const sway = -Math.sin(p-.09)*moving;
-    const thighHeight = lerp(.977 - .038*smoothstep(speed,1.15,2.32) - .013 * Math.cos(2*p-.12)*moving + breath*.0018, seatHeight + .184, sit) - .581*crouch;
+    const strideDrop=.012*smoothstep(speed,.7,1.38)*(1-smoothstep(speed,1.7,2.45));
+    const thighHeight = lerp(.977 - strideDrop - .038*smoothstep(speed,1.15,2.32) - .013 * Math.cos(2*p-.12)*moving + breath*.0018, seatHeight + .184, sit) - .581*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
       lerp(.025,-.040,sit)+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
-    const hipYaw = .072*Math.sin(p)*moving;
+    const hipYaw = .083*Math.sin(p)*moving;
     rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge, hipYaw, .025*sway+.013*turn,'YXZ')));
-    const bend = .036*moving + sit*.072 + .43*seatHinge + state.reach*.049 + 1.20*crouch;
+    const bend = .036*moving + sit*.072 + .54*seatHinge + state.reach*.049 + 1.13*crouch;
     for (const [index,bone] of [named.Spine,named.Spine1,named.Spine2].entries()) {
-      const twist = (index-1)*(-.040*Math.sin(p)*moving + .05*turn);
+      const twist = (index-1)*(-.067*Math.sin(p-.12)*moving + .05*turn);
       rotate(bone, q.setFromEuler(euler.set(bend + (index+1)*breath*.0026, twist, -.009*sway,'YXZ')));
     }
     let gazeYaw = Math.sin(state.clock*.63)*.037-.05*lift;
@@ -336,7 +330,8 @@ function createMotion(root, skin) {
         // Smooth acceleration through toe-off and a quiet heel-first landing.
         const step = t*t*(3-2*t);
         offset = (step-.5)*support*stride;
-        footLift = .091*Math.pow(Math.sin(Math.PI*t),1.3);
+        const clearance=lerp(.064,.096,smoothstep(speed,1.3,2.65));
+        footLift = clearance*Math.pow(Math.sin(Math.PI*t),1.3);
         pitch = .20*(1-t)-.13*t+.12*Math.sin(Math.PI*t);
       }
       const sidestep = .008*Math.sin(phase*tau)*moving;
@@ -349,6 +344,18 @@ function createMotion(root, skin) {
       const footYaw = yawDifference(root.rotation.y,limb.plantYaw);
       limb.ankle.applyAxisAngle(up,footYaw);
       limb.ankle.y += limb.turnLift;
+      if(seated || plantForSeat || limb.turnLift>.001 || Math.abs(turn)>.16 ||
+          speed>previousSpeed+.001 || (speed>.04 && phase>support-.04)) limb.braking=false;
+      if(!limb.braking && speed>.12 && speed<previousSpeed-.001 && phase>.10 && phase<.42 &&
+          !seated && Math.abs(turn)<.16){
+        limb.brakePlant.copy(limb.lastFoot);limb.braking=true;
+      }
+      if(limb.braking){
+        target.copy(limb.brakePlant).applyMatrix4(parentInverse);
+        if(Math.hypot(target.x-limb.ankle.x,target.z-limb.ankle.z)<.16){
+          limb.ankle.x=target.x;limb.ankle.z=target.z;
+        }else limb.braking=false;
+      }
       limb.sitAnkle.set(sign*.132, .103, .321 + .018*i);
       if(feetAnchored)limb.ankle.copy(limb.seatPlant).applyMatrix4(parentInverse);
       else limb.ankle.lerp(limb.sitAnkle, sit);
@@ -356,10 +363,15 @@ function createMotion(root, skin) {
       rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       limb.toe.quaternion.copy(rest.get(limb.toe).local);
 
-      const swing = -Math.cos(phase*tau)*.183*moving;
-      limb.wrist.set(sign*(.235+.018*moving), .891 + .034*Math.abs(swing), .102+swing);
+      const swing = -Math.cos(phase*tau-.12)*.173*moving;
+      limb.wrist.set(sign*(.219+.018*moving), .873 + .12*Math.abs(swing), .063+swing);
       limb.sitWrist.set(sign*.151, seatHeight+.180, .282-.02*i);
       limb.wrist.lerp(limb.sitWrist,sit);
+      if(riseLoad>0 && !(i===0 && options.holding)) {
+        target.lerpVectors(limb.leg.start,limb.leg.bend,.78);
+        target.x+=sign*.029;target.y+=.076;
+        limb.wrist.lerp(target,riseLoad);
+      }
       if(i!==reachIndex && !(i===0 && options.holding)) {
         // The free palm balances on its own thigh. Take the target from this
         // frame's solved knee so the arm follows differences in stance.
@@ -367,7 +379,7 @@ function createMotion(root, skin) {
         target.x+=sign*.045;target.y+=.089;target.z+=.020;
         limb.wrist.lerp(target,crouch);
       }
-      const handReach = i===reachIndex ? state.reach : 0;
+      const handReach = i===reachIndex ? lerp(state.reach,smoothstep(state.reach,.10,1),lowTarget) : 0;
       const handHold = i===0 ? state.hold : 0;
       if (i===0) {
         if (state.hold>.001) {
@@ -412,13 +424,17 @@ function createMotion(root, skin) {
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
       }
     }
+    previousSpeed=speed;
     state.blinkTime -= dt;
     state.blinkAge += dt;
     if (state.blinkTime<=0) {
       state.blinkAge = 0;
       state.blinkTime = 3.4+.65*Math.sin(state.clock*1.3);
     }
-    const blink = state.blinkAge<.17 ? Math.pow(Math.sin(state.blinkAge/.17*Math.PI),1.25) : 0;
+    // A quick downstroke reaches full closure before the slower reopening.
+    const blink = smoothstep(state.blinkAge,0,.060)*(1-smoothstep(state.blinkAge,.083,.215));
+    appearance.blink.value=blink;
+    appearance.gaze.value.set(clamp(gazeYaw*1.6,-1,1),clamp(gazePitch*1.6,-1,1));
     for (const mesh of faceParts) {
       const map = mesh.morphTargetDictionary, weights = mesh.morphTargetInfluences;
       weights[map.Blink] = blink;
@@ -432,9 +448,15 @@ function createMotion(root, skin) {
     }
     costume.updateWorldMatrix(true,true);
     for(const limb of limbs)limb.leg.last.getWorldPosition(limb.lastFoot);
-    const headHeight=modelPosition(head,temp).y;
-    if(neutralHeadHeight===undefined)neutralHeadHeight=headHeight;
-    state.eyeHeight=1.655+headHeight-neutralHeadHeight;
+    state.eyeHeight=getEyePosition(temp).applyMatrix4(parentInverse).y;
+  }
+
+  // Centers of the two eyes on the fitted facial feature mesh. Their skinned
+  // midpoint follows the head, neck and pelvis through a bend or seat transfer.
+  function getEyePosition(result) {
+    lipMesh.getVertexPosition(673,result);
+    lipMesh.getVertexPosition(973,otherEye);
+    return result.lerp(otherEye,.5).applyMatrix4(lipMesh.matrixWorld);
   }
 
   function getHandPosition(result, leftHand=false) {
@@ -451,18 +473,20 @@ function createMotion(root, skin) {
   }
   function reset() {
     Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,hold:0,blinkTime:2.7,blinkAge:1});
-    feetAnchored=false;hasReachTarget=false;
+    feetAnchored=false;hasReachTarget=false;previousSpeed=0;
+    for(const limb of limbs)limb.braking=false;
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }
   reset();
-  return {root,update,reset,getHandPosition,getCupPose,state};
+  return {root,update,reset,getHandPosition,getCupPose,getEyePosition,state};
 }
 
 export async function createAri() {
-  const [model,portrait] = await Promise.all([
+  const [model,portrait,turn] = await Promise.all([
     new GLTFLoader().loadAsync(new URL('./ari.glb', import.meta.url).href),
-    new THREE.TextureLoader().loadAsync(new URL('../assets/ari-reference.jpg',import.meta.url).href)
+    new THREE.TextureLoader().loadAsync(new URL('../assets/ari-reference.jpg',import.meta.url).href),
+    new THREE.TextureLoader().loadAsync(new URL('../assets/ari-portrait-turn.jpg',import.meta.url).href)
   ]);
   const root = new THREE.Group();
   root.name = 'Ari Kale';
@@ -470,5 +494,5 @@ export async function createAri() {
   const skin = model.scene.getObjectByName('Skin');
   if (!skin?.isSkinnedMesh || skin.skeleton.bones.length!==52) throw Error('Ari’s purchased skeleton could not be loaded.');
   dress(model.scene,portrait);
-  return createMotion(root,skin);
+  return createMotion(root,skin,fitAppearance(model.scene,turn));
 }

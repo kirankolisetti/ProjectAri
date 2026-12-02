@@ -467,7 +467,8 @@ pad.axes[2]=.65;pad.axes[3]=.35;ticks(25);pad.axes[2]=pad.axes[3]=0;
 assert.ok(drawnCamera.getWorldDirection(new T.Vector3()).angleTo(beforeLook)>.15,'Right stick must turn the view');
 tap('KeyC');ticks(1);
 assert.ok(Math.hypot(drawnCamera.position.x-player().x,drawnCamera.position.z-player().z)<.001);
-assert.ok(Math.abs(drawnCamera.position.y-player().y-1.655)<.01);
+assert.ok(Math.abs(drawnCamera.position.y-window.apartmentQA.pose().eyes[1])<.001,
+  'First-person height must follow the fitted eyes');
 console.log('PASS gamepad brisk walking, two-axis camera and first-person eye position');
 fresh();
 const stick=element('stick');

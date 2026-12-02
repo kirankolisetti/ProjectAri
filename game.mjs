@@ -16,6 +16,7 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
 let renderer,display,ari,kit,sim,cupMesh,floorReflection,state='loading'
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
 let seat,seatAmount=0,seatAlignedTime=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let riseTime=0,prepareRise=false
 let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
 const actions=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
@@ -47,7 +48,7 @@ function restart(){
   if(!ari||state!=='paused')return
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
   for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on,true)}
-  seat=null;gesture=null;task=null;seatAmount=0;standingUp=false
+  seat=null;gesture=null;task=null;seatAmount=0;standingUp=false;prepareRise=false;riseTime=0
   sipTime=null;sipAmount=0
   firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraOffset=0;cameraFresh=true
   ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
@@ -199,7 +200,7 @@ function drink(){
 function interact(){
   if(state!=='playing' || task || gesture || sipTime!==null)return
   if(seat){
-    if(!standingUp){standingUp=true;ui.prompt('')}
+    if(!standingUp){standingUp=true;prepareRise=seatAmount===1;riseTime=0;ui.prompt('')}
     return
   }
   const a=nearest();if(!a)return
@@ -211,7 +212,7 @@ function interact(){
   task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z}}
 }
 function beginContact(a,origin){
-  if(a.kind==='seat'){seat=a;standingUp=false;seatAmount=0;seatAlignedTime=0;return}
+  if(a.kind==='seat'){seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0;return}
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
   gesture={a,time:0,applied:false,leftHand:Boolean(a.gripSide&&sim.tumbler.held),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
 }
@@ -242,12 +243,17 @@ function move(dt,pad){
   else if(gesture&&!gesture.releasedAt)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
   else if(firstPerson)face(yaw+Math.PI,dt)
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
-  let y=p.y,xx=p.x,zz=p.z
+  let y=p.y,xx=p.x,zz=p.z,riseLoad=0
   if(seat){
     // Finish the pivot and its last footfall before moving weight onto furniture.
     if(Math.abs(angleDiff(bodyYaw,seat.seat.yaw))<.015)seatAlignedTime+=dt
-    if(standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit)
-      seatAmount=clamp(seatAmount+dt*(standingUp?-1.20:1.35),0,1)
+    if(standingUp)riseTime+=dt
+    // At a settled seat the torso and free hands load the thighs before
+    // liftoff. A player reversing a partial descent is already transferring weight.
+    if(standingUp && prepareRise)
+      riseLoad=T.MathUtils.smoothstep(riseTime,0,.24)*(1-T.MathUtils.smoothstep(riseTime,.30,.72))
+    if((!prepareRise || riseTime>=.24) && (standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit))
+      seatAmount=clamp(seatAmount+dt*(standingUp?-.98:1.17),0,1)
     const t=seatAmount*seatAmount*(3-2*seatAmount)
     xx=T.MathUtils.lerp(p.x,seat.seat.x,t);zz=T.MathUtils.lerp(p.z,seat.seat.z,t)
     if(standingUp&&seatAmount===0){seat=null;standingUp=false}
@@ -272,7 +278,7 @@ function move(dt,pad){
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
   ari.getHandPosition(actingPalm,gesture?.leftHand)
   const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(actingPalm.distanceTo(reach),.035,.095)) : 0
-  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
+  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   ari.getHandPosition(pHand)
   ari.getHandPosition(actingPalm,gesture?.leftHand)
@@ -424,8 +430,11 @@ async function boot(){
     const joints=new Map(ari.root.getObjectByName('Skin').skeleton.bones.map(b=>[b.name.replace(/^mixamorig:?/,''),b]))
     const pos=new T.Vector3()
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
+    const faceMesh=ari.root.getObjectByName('AriHead')
     window.apartmentQA={pose:()=>({
       time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
+      blink:faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink],
+      eyes:ari.getEyePosition(pos).toArray(),
       root:ari.root.position.toArray(),hips:joint('Hips'),neck:joint('Neck'),feet:[joint('RightFoot'),joint('LeftFoot')],
       leftKnee:joint('LeftLeg'),leftThigh:joint('LeftUpLeg'),palms:[ari.getHandPosition(pos).toArray(),ari.getHandPosition(pos,true).toArray()],
       cup:[sim.tumbler.x,sim.tumbler.y,sim.tumbler.z]
