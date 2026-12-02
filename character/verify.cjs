@@ -226,7 +226,15 @@ async function verify() {
   const point = new THREE.Vector3();
   await verifyMidstance(createAri, THREE);
   await verifyBraking(createAri,THREE);
-  verifyNeckline(await createAri(),THREE);
+  const player = await createAri();
+  const authored = await new GLTFLoader().loadAsync(new URL('character/ari.glb', base).href);
+  authored.scene.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return;
+    const runtime = player.root.getObjectByName(mesh.name);
+    assert.deepEqual(runtime.geometry.attributes.position.array, mesh.geometry.attributes.position.array,
+      mesh.name+' changed authored bind positions at load time');
+  });
+  verifyNeckline(player,THREE);
   for (const fps of [30,60,120]) {
     const distances=[];
     for (const [angle,rate] of [[Math.PI/2,1.88],[-Math.PI,-1.88],[Math.PI,5.5]]) {

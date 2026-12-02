@@ -364,7 +364,16 @@ function createMotion(root, skin, appearance) {
       limb.toe.quaternion.copy(rest.get(limb.toe).local);
 
       const swing = -Math.cos(phase*tau-.12)*.173*moving;
-      limb.wrist.set(sign*(.219+.018*moving), .873 + .12*Math.abs(swing), .063+swing);
+      // Hang the free arm from its animated shoulder. Reserve a little elbow
+      // flex at rest, then blend into the existing stride and action targets.
+      modelPosition(limb.arm.first, limb.wrist);
+      const length = (limb.arm.upper + limb.arm.lower) * .986;
+      const outward = .030, forward = .065;
+      limb.wrist.x += sign * outward;
+      limb.wrist.z += forward;
+      limb.wrist.y -= Math.sqrt(length*length - outward*outward - forward*forward);
+      target.set(sign*.237, .873 + .12*Math.abs(swing), .063+swing);
+      limb.wrist.lerp(target,moving);
       limb.sitWrist.set(sign*.151, seatHeight+.180, .282-.02*i);
       limb.wrist.lerp(limb.sitWrist,sit);
       if(riseLoad>0 && !(i===0 && options.holding)) {

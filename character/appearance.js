@@ -63,53 +63,6 @@ function captureBind(shader) {
     '#include <begin_vertex>\nariBind=ariReference;');
 }
 
-function shape(mesh) {
-  const geo=mesh.geometry, pos=geo.attributes.position;
-  const reference=pos.clone();
-  geo.setAttribute('ariReference',reference);
-  const head=headParts.has(mesh.name);
-  const tee=mesh.name==='Cotton_Tee'||mesh.name==='Sleeve_and_Hem';
-  const trousers=mesh.name==='Cotton_Trousers'||mesh.name==='Trouser_Cuff';
-  for(let i=0;i<pos.count;i++) {
-    let x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
-    if(head || y>1.53) {
-      // Taper the neck into the mandible and soften the flared ear silhouette.
-      // Fade out at both ends so the original shoulder and garment seams meet.
-      const neck=smoothstep(y,1.55,1.595)*(1-smoothstep(y,1.635,1.685))*
-        (1-smoothstep(Math.abs(x),.090,.15));
-      x*=1-.075*neck;
-      z=.006+(z-.006)*(1-.045*neck);
-      const outer=smoothstep(Math.abs(x),.053,.107)*smoothstep(y,1.63,1.70);
-      x*=1-.039*outer;
-    }
-    if(head){
-      const skull=smoothstep(y,1.642,1.686);
-      x*=1+.064*skull;
-      z=.006+(z-.006)*(1+.022*skull);
-      y+=.056*Math.max(0,y-1.642);
-    }
-    const shoulder=smoothstep(Math.abs(x),.13,.20)*(1-smoothstep(Math.abs(x),.26,.34))
-      *smoothstep(y,1.36,1.44)*(1-smoothstep(y,1.56,1.63));
-    x*=1-.020*shoulder;
-    if(tee) {
-      const waist=(1-smoothstep(y,.99,1.19))*(1-smoothstep(Math.abs(x),.21,.27));
-      y-=.029*waist;
-      x*=1-.030*waist;
-    }
-    if(trousers) {
-      // Draw the turned cuffs around each lower leg, preserving the bare ankle.
-      const lower=1-smoothstep(y,.15,.44);
-      const leg=Math.sign(x)*(.185-.065*y);
-      x=leg+(x-leg)*(1-.15*lower);
-      z=.010+(z-.010)*(1-.12*lower);
-    }
-    pos.setXYZ(i,x,y,z);
-  }
-  pos.needsUpdate=true;
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-}
-
 // Bridge the two independently bound meshes between the shirt and jaw. The
 // overlap at either end follows the original surface and its skin weights.
 function addNeckline(root,skin,uniforms) {
@@ -221,7 +174,8 @@ export function fitAppearance(root, atlas) {
     ariGarment:{value:tee.map},ariCotton:{value:tee.color}};
   root.traverse(mesh=>{
     if(!mesh.isSkinnedMesh)return;
-    shape(mesh);
+    // Project the portrait in the same bind space used by skinning and morphs.
+    mesh.geometry.setAttribute('ariReference',mesh.geometry.attributes.position);
     const name=mesh.name, head=headParts.has(name),skin=name==='Skin';
     if(!head && !skin && !['Cotton_Tee','Crew_Neck'].includes(name))return;
     const hair=name==='AriHair'||name==='AriStrands',mat=mesh.material;
