@@ -100,6 +100,10 @@ async function runSmokeTest() {
     tap('KeyF');
     const peak = await until(() => { const s = snap(); return s.held && s.sip >= .98 && s; },
       5000, 'F did not raise the held tumbler for a drink.');
+    const grip=window.apartmentQA.tumblerContact();
+    expect(grip.padErrorMm<1.5 && grip.penetrationMm<1.5 && grip.oppositionDeg>110,
+      'The skinned thumb and fingertips must physically oppose one another on the metal.');
+    passed('Thumb and four finger pads contact the tilted tumbler',grip);
     await until(() => !snap().sipping && carrying(), 5000, 'The drinking animation did not recover.');
     const recovered = snap().tumblerHeight;
     if(scenario==='apartment')expect(peak.ariVisible,'Third-person camera hid Ari during the standing sip.');

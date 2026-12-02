@@ -108,9 +108,10 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   const carryFrames=await observe('Carry the tumbler through the kitchen doorway','carry',async()=>{
     await walk(3.65,6.44);await walk(3.65,7.52);await delay(240);
   });
-  const carryGap=Math.max(...carryFrames.map(p=>distance(p.palms[0],p.cup)))*100;
+  const carryOffsets=carryFrames.map(p=>distance(p.palms[0],p.cup)*100);
+  const carryGap=Math.max(...carryOffsets);
   assess('Carry through a doorway with the right hand', {peakPalmToCupCenterCm:round(carryGap)},
-    carryFrames.every(p=>p.held) && carryGap<6.5 && snap().room==='kitchen');
+    carryFrames.every(p=>p.held) && Math.min(...carryOffsets)>5.1 && carryGap<6.3 && snap().room==='kitchen');
   await walk(2.32,7.80);
   await interactWith('release');await until(()=>!snap().held&&snap().tumblerHeight<.08,3000,'Cup did not fall');await delay(550);
   const ready=pose(), floor=ready.cup;

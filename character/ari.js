@@ -9,6 +9,16 @@ const vector = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const quaternion = () => new THREE.Quaternion();
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
 
+// Exponential-map rotations of the three phalanges in the grip frame.
+// Measured against the steel tumbler on the purchased, skinned hand.
+const tumblerFingerPose = {
+  Thumb: [[-1.7646,0.3856,0.2315],[0.6838,0.9627,-0.7377],[0.5816,0.6883,-0.0162]],
+  Index: [[-0.016,0.6111,-0.0078],[-0.0022,0.5048,-0.0023],[-0.0016,0.3606,-0.0019]],
+  Middle: [[-0.0161,0.4954,-0.0088],[-0.0019,0.7069,-0.0028],[-0.0006,0.4772,-0.0023]],
+  Ring: [[0.0187,0.5283,-0.0068],[0.0043,0.6263,0.0019],[0.0022,0.4456,0.0042]],
+  Pinky: [[0.0183,-0.0042,0.0594],[0.0089,1.7984,0.0278],[-0.0032,0.9634,0.0116]],
+};
+
 function cottonWeave() {
   const size = 96;
   const pixels = new Uint8Array(size * size * 4);
@@ -144,6 +154,26 @@ function createMotion(root, skin) {
       legPole: vector(s*.04,0,1), elbowPole: vector(s*.45,-.42,-.8),
       ankle: vector(), wrist: vector(), sitAnkle: vector(), sitWrist: vector(), wristDirection: vector() };
   });
+  const gripHand=limbs[0];
+  const bindPoint=bone=>rest.get(bone).position;
+  const handForward=vector().subVectors(bindPoint(gripHand.middle),bindPoint(gripHand.hand)).normalize();
+  const handUp=vector().subVectors(bindPoint(named.RightHandIndex1),bindPoint(named.RightHandPinky1));
+  handUp.addScaledVector(handForward,-handUp.dot(handForward)).normalize();
+  const handSide=vector().crossVectors(handUp,handForward);
+  const gripToBind=quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(handSide,handUp,handForward));
+  const bindToGrip=gripToBind.clone().invert();
+  const gripCenter=vector(0.056813, 0.000785, 0.074532);
+  const palmToCupLocal=gripCenter.clone().addScaledVector(vector(0,0,1),-gripHand.palmLength)
+    .applyQuaternion(gripToBind).applyQuaternion(rest.get(gripHand.hand).rotation.clone().invert());
+  for(const f of gripHand.fingers){
+    const match=f.bone.name.match(/Hand(Thumb|Index|Middle|Ring|Pinky)([123])$/);
+    const axis=vector(...tumblerFingerPose[match[1]][Number(match[2])-1]);
+    const radians=axis.length();
+    axis.normalize().applyQuaternion(gripToBind).applyQuaternion(rest.get(f.bone).rotation.clone().invert());
+    f.grasp=f.local.clone().multiply(quaternion().setFromAxisAngle(axis,radians));
+  }
+  const gripFrame=quaternion(), gripRotation=quaternion(), looseHand=quaternion();
+  const gripWrist=vector(), handWorldRotation=quaternion();
   const faceParts = [];
   root.traverse(mesh => { if (mesh.morphTargetDictionary) faceParts.push(mesh); });
   const state = { clock: 0, phase: .005, walk: 0, sitting: 0, reach: 0, crouch:0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
@@ -152,7 +182,7 @@ function createMotion(root, skin) {
   const lip = vector(), otherEye = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
   const intendedCup = vector(), safeCup = vector();
   const sipFingers = vector(.65,.73,.19).normalize();
-  const sipElbowPole = vector(-.84,-1.50,.14), elbowGuide = vector();
+  const sipElbowPole = vector(-.47,-2.10,.18), elbowGuide = vector();
   let cupTilt = 0, cupOffset = 0;
   let reachIndex = 0;
   let hasPosition = false;
@@ -265,7 +295,7 @@ function createMotion(root, skin) {
     const uprightHip = lerp(standingHip,walkingHip,moving) + breath*.0015;
     // A higher mattress slopes the thighs down toward the planted feet.
     // Compensate for that slope at the rear trouser contact on both seats.
-    const seatOffset = .214 + .09*clamp(seatHeight-.48,0,.12);
+    const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12);
     const thighHeight = lerp(uprightHip,seatHeight+seatOffset,sit) - (standingHip-.396*scale)*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
@@ -308,7 +338,6 @@ function createMotion(root, skin) {
       rim.set(0,.059,-.038).applyAxisAngle(right,cupTilt);
       sipWrist.copy(lip).sub(rim).addScaledVector(sipFingers,-limbs[0].palmLength);
       sipWrist.x -= .028;
-      sipWrist.z += .003;
     }
 
     for (let i = 0; i<limbs.length; i++) {
@@ -409,23 +438,35 @@ function createMotion(root, skin) {
       limb.wristDirection.set(sign*.11,-.95,.22)
         .lerp(target.set(sign*.04,-.23,.97),Math.max(sit*.82,handHold,handReach)).normalize();
       if(i===0 && sip>0)limb.wristDirection.lerp(sipFingers,lift).normalize();
-      if(i===0 && options.holding && options.constrainCup){
-        // If a jamb blocks the glass, tuck the wrist and glass in together.
+      if(i===0 && handHold>.001){
+        // Preserve the intended cup arc as the palm and fingers wrap around it.
+        // Roll the wrist around the cylinder during a sip without sliding the pads.
+        gripFrame.setFromAxisAngle(right,cupTilt).multiply(q.setFromAxisAngle(up,.42*lift));
+        gripRotation.copy(gripFrame).multiply(bindToGrip);
         intendedCup.copy(limb.wrist).addScaledVector(limb.wristDirection,limb.palmLength);
         intendedCup.x+=cupOffset;
-        intendedCup.applyMatrix4(root.matrixWorld);
-        options.constrainCup(intendedCup,safeCup);
-        safeCup.sub(intendedCup).applyQuaternion(inverseQ.copy(rootQ).invert());
-        limb.wrist.add(safeCup);
+        if(options.holding && options.constrainCup){
+          intendedCup.applyMatrix4(root.matrixWorld);
+          options.constrainCup(intendedCup,safeCup);
+          intendedCup.copy(safeCup).applyMatrix4(parentInverse);
+        }
+        gripWrist.copy(gripCenter).applyQuaternion(gripFrame).negate().add(intendedCup);
+        limb.wrist.lerp(gripWrist,handHold);
       }
       elbowGuide.copy(limb.elbowPole);
       if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
       solve(limb.arm,limb.wrist,elbowGuide);
       aim(limb.hand,limb.middle,limb.wristDirection);
+      if(i===0 && handHold>.001){
+        looseHand.copy(limb.hand.quaternion);
+        rotate(limb.hand,gripRotation);
+        limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,handHold));
+      }
       for (const f of limb.fingers) {
         const relaxed = lerp(.37,.85,handHold)*(1-.44*handReach);
         const flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
+        if(f.grasp) f.bone.quaternion.slerp(f.grasp,handHold);
       }
     }
     previousSpeed=speed;
@@ -443,9 +484,9 @@ function createMotion(root, skin) {
       if (map.Focus!==undefined) weights[map.Focus] = state.reach*.25;
       if (map.Warmth!==undefined) weights[map.Warmth] = sit*.12;
       if (map.LookLeft!==undefined) {
-        weights[map.LookLeft] = clamp(gazeYaw*1.7,0,1);
-        weights[map.LookRight] = clamp(-gazeYaw*1.7,0,1);
-        weights[map.LookDown] = clamp(gazePitch*1.7,0,1);
+        weights[map.LookLeft] = clamp(gazeYaw*1.7,0,1)*(1-blink);
+        weights[map.LookRight] = clamp(-gazeYaw*1.7,0,1)*(1-blink);
+        weights[map.LookDown] = clamp(gazePitch*1.7,0,1)*(1-blink);
       }
     }
     costume.updateWorldMatrix(true,true);
@@ -469,7 +510,9 @@ function createMotion(root, skin) {
   function getCupPose(position,rotation) {
     getHandPosition(position);
     cupAxis.copy(right).applyQuaternion(rootQ);
-    position.addScaledVector(cupAxis,cupOffset);
+    gripHand.hand.getWorldQuaternion(handWorldRotation);
+    temp.copy(palmToCupLocal).applyQuaternion(handWorldRotation);
+    position.addScaledVector(temp,state.hold).addScaledVector(cupAxis,cupOffset*(1-state.hold));
     rotation.setFromAxisAngle(cupAxis,cupTilt);
   }
   function reset() {
@@ -483,6 +526,65 @@ function createMotion(root, skin) {
   return {root,update,reset,getHandPosition,getCupPose,getEyePosition,state};
 }
 
+// Read the visible skin and prop only when requested by a QA client.
+export function measureTumblerGrip(skin, center, rotation) {
+  const {skinIndex}=skin.geometry.attributes;
+  const names=skin.skeleton.bones.map(b=>b.name.replace(/^mixamorig:?/,''));
+  const p=vector(), inverse=rotation.clone().invert(), pads=new Map();
+  let penetration=0;
+  for(let i=0;i<skinIndex.count;i++){
+    const bone=names[skinIndex.getX(i)];
+    if(!bone.startsWith('RightHand'))continue;
+    skin.getVertexPosition(i,p).applyMatrix4(skin.matrixWorld).sub(center).applyQuaternion(inverse);
+    if(p.y<-.055 || p.y>.052)continue;
+    // The straight outer wall tapers from 31 to 37 mm between these elevations.
+    const radius=.031+.006*(p.y+.055)/.107;
+    const gap=Math.hypot(p.x,p.z)-radius;
+    penetration=Math.max(penetration,-gap);
+    const name=bone.slice('RightHand'.length)||'Palm';
+    if(!pads.has(name)||gap<pads.get(name).gap)pads.set(name,{gap,angle:Math.atan2(p.x,p.z)});
+  }
+  const padNames=['Palm','Thumb3','Index3','Middle3','Ring3','Pinky3'];
+  const padError=Math.max(...padNames.map(n=>Math.abs(pads.get(n)?.gap??Infinity)));
+  let opposition=0;
+  if(['Thumb3','Index3','Middle3'].every(n=>pads.has(n))){
+    opposition=Math.min(...['Index3','Middle3'].map(n=>
+      Math.acos(Math.cos(pads.get(n).angle-pads.get('Thumb3').angle))*180/Math.PI));
+  }
+  return {padErrorMm:padError*1000,penetrationMm:penetration*1000,oppositionDeg:opposition};
+}
+
+async function applyClosedLids(skin,parser) {
+  const settings=skin.material.userData.closedLids;
+  if(!settings)return;
+  const map=await parser.getDependency('texture',settings.texture);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const rect=new THREE.Vector4(...settings.uvRect);
+  const weight={value:0};
+  const material=skin.material;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.ariLidMap={value:map};
+    shader.uniforms.ariLidRect={value:rect};
+    shader.uniforms.ariLidWeight=weight;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`
+      #include <common>
+      uniform sampler2D ariLidMap;
+      uniform vec4 ariLidRect;
+      uniform float ariLidWeight;
+    `).replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec2 lidUV=(vMapUv-ariLidRect.xy)/ariLidRect.zw;
+      if(ariLidWeight>0.0 && all(greaterThanEqual(lidUV,vec2(0.0))) && all(lessThanEqual(lidUV,vec2(1.0)))){
+        vec4 lids=texture2D(ariLidMap,lidUV);
+        diffuseColor.rgb=mix(diffuseColor.rgb,lids.rgb,ariLidWeight*lids.a);
+      }
+    `);
+  };
+  skin.onBeforeRender=()=>{
+    weight.value=THREE.MathUtils.smoothstep(skin.morphTargetInfluences[skin.morphTargetDictionary.Blink],.30,.94);
+  };
+}
+
 export async function createAri() {
   const model = await new GLTFLoader().loadAsync(new URL('./ari.glb', import.meta.url).href);
   const root = new THREE.Group();
@@ -491,6 +593,7 @@ export async function createAri() {
   const skin = model.scene.getObjectByName('Skin');
   if (!skin?.isSkinnedMesh || skin.skeleton.bones.length!==52) throw Error('Ari’s purchased skeleton could not be loaded.');
   if (!skin.userData.anatomy) throw Error('This build needs the 5 ft 8 in Ari model. Rebuild character/ari.glb with character/build_character.py.');
+  await applyClosedLids(skin,model.parser);
   finishMaterials(model.scene);
   return createMotion(root,skin);
 }

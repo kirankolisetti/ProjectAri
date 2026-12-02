@@ -262,6 +262,33 @@ def apply_body_chart(attrs, faces):
     return mapped,indices.reshape(-1,3)
 
 
+def closed_lid_reference(out, atlas, attrs, faces, xyz, gain):
+    """Paint the closed reference on the final shape; keep just the two-eye UV rectangle."""
+    h,w=xyz.shape[:2]
+    p=attrs['POSITION']
+    region=(np.abs(p[:,0])<.087)&(p[:,1]>1.716)&(p[:,1]<1.797)&(p[:,2]>.085)
+    delta=facial_shapes(p,faces)['Blink']
+    closed,covered=chart_points(dict(attrs,POSITION=p+delta),faces[region[faces].any(axis=1)],w,h)
+    x,y,z=xyz.transpose(2,0,1)
+    oval=((np.abs(x)-.035)/.029)**2+((y-1.755)/.022)**2
+    alpha=(1-smooth(.66,1.4,oval))*smooth(.092,.112,z)*covered
+    rows,cols=np.where(alpha>.001)
+    xy=closed[rows,cols]
+    rgb=sample_chart(atlas,4,False,.981*xy[:,0]+.0027,np.interp(xy[:,1],STOCK_Y,PORTRAIT_Y))
+    left,right=cols.min()-3,cols.max()+4
+    top,bottom=rows.min()-3,rows.max()+4
+    tile=np.zeros((bottom-top,right-left,4),dtype=np.uint8)
+    tile[rows-top,cols-left,:3]=np.uint8(np.clip(rgb*gain[rows,cols,None],0,255))
+    tile[rows-top,cols-left,3]=np.uint8(255*alpha[rows,cols])
+    stream=BytesIO()
+    Image.fromarray(tile).save(stream,format='PNG')
+    source=len(out.j['images'])
+    out.j['images'].append(dict(name='Closed eyelid colour',mimeType='image/png',bufferView=out.view(stream.getvalue())))
+    out.j['textures'].append(dict(source=source,sampler=0))
+    return dict(texture=len(out.j['textures'])-1,uvRect=[left/w,top/(HEAD_ROWS+BODY_ROWS),
+                (right-left)/w,(bottom-top)/(HEAD_ROWS+BODY_ROWS)])
+
+
 def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
     w,h = (1536,896) if hair else (2048,1280)
     xyz, mask = chart_points(attrs,faces,w,h)
@@ -330,30 +357,72 @@ def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
         roughness.paste(Image.fromarray(orm),(0,0))
         tex=embed_image(out,roughness.resize((512,512),Image.Resampling.LANCZOS),'Skin roughness')
         pbr['metallicRoughnessTexture']=dict(index=tex)
+        material['extras']={'closedLids':closed_lid_reference(out,atlas,attrs,faces,xyz,gain)}
     out.j['materials'].append(material)
     return len(out.j['materials'])-1
 
 
-def facial_shapes(p):
-    """Move the stock eyelid loops across the eye. Corners stay pinned."""
+# Skin landmarks on the original 1672 by 941 frontal portrait. Columns are
+# image x and the two visible lid margins. Preserve the individual asymmetry.
+EYE_MARGINS = (
+    [(730,327,327),(741,317,332),(759,309,334),(773,310,332),(789,316,330),(804,324,324)],
+    [(890,323,323),(907,313,329),(931,308,332),(943,309,332),(955,315,329),(966,325,325)],
+)
+
+
+def portrait_to_bind(px, py):
+    center, ppm, rows = VIEWS['front']
+    registered = np.interp(py,rows[::-1],LEVELS[::-1])
+    return ((np.asarray(px)-center)/ppm-.0027)/.981, np.interp(registered,PORTRAIT_Y,STOCK_Y)
+
+
+def front_depth(triangles, x, y):
+    """Frontmost skin at a registered point, interpolated on the real triangles."""
+    a,b,c = triangles.transpose(1,0,2)
+    u,v = b-a,c-a
+    det = u[:,0]*v[:,1]-u[:,1]*v[:,0]
+    det[np.abs(det)<1e-12]=np.nan
+    beta = ((x-a[:,0])*v[:,1]-(y-a[:,1])*v[:,0])/det
+    gamma = (u[:,0]*(y-a[:,1])-u[:,1]*(x-a[:,0]))/det
+    valid = (beta>=-1e-7)&(gamma>=-1e-7)&(beta+gamma<=1.0000001)
+    return (a[:,2]+beta*u[:,2]+gamma*v[:,2])[valid].max()
+
+
+def facial_shapes(p, faces):
+    """Roll the painted aperture onto one 3D lash line on the continuous skin."""
     x,y,z = p.T
-    front = smooth(.095,.127,z)
-    eye = np.clip(1-((np.abs(x)-.036)/.020)**2,0,1)
-    eye_y = 1.756 + .0012*(np.abs(x)-.036)/.02
-    dy = y-eye_y
-    extent = np.sqrt(eye)*.008 + .0001
-    lid = np.clip(dy/extent,-1,1)*extent
-    falloff = 1-smooth(.008,.021,np.abs(dy))
+    front = smooth(.095,.115,z)
     blink = np.zeros_like(p)
-    blink[:,1] = -(lid+.0028*eye)*falloff*front
-    blink[:,2] = .0013*eye*falloff*front
+    iris = np.zeros(len(p))
+    for margins,pupil in zip(EYE_MARGINS,[(760,317),(932,316)]):
+        columns,upper_px,lower_px = np.array(margins).T
+        knots,top = portrait_to_bind(columns,upper_px)
+        _,bottom = portrait_to_bind(columns,lower_px)
+        upper = np.interp(x,knots,top)
+        lower = np.interp(x,knots,bottom)
+        line = lower+.23*(upper-lower)
+        # Sample depth as well as height. Otherwise a slit survives in profile.
+        samples = np.linspace(knots[0],knots[-1],41)
+        lash_y = np.interp(samples,knots,bottom+.23*(top-bottom))
+        relevant = (x>knots[0]-.015)&(x<knots[-1]+.015)&(y>bottom.min()-.012)&(y<top.max()+.012)&(z>.105)
+        triangles = p[faces[relevant[faces].any(axis=1)]]
+        depths = np.array([front_depth(triangles,xx,yy) for xx,yy in zip(samples,lash_y)])
+        edge = smooth(knots[0]-.001,knots[0]+.0035,x)*(1-smooth(knots[-1]-.0035,knots[-1]+.001,x))
+        outside = np.maximum.reduce((lower-y,y-upper,np.zeros_like(y)))
+        weight = edge*front*(1-smooth(.0025,.016,outside))
+        # Beyond the visible aperture the upper/lower lid follows its own margin.
+        # This keeps the brow, cheek and the two canthi stationary.
+        reach = np.clip(line-y,line-upper-.0025,line-lower+.0025)
+        blink[:,1] += reach*weight
+        blink[:,2] += (np.interp(x,samples,depths)-z)*weight
+        cx,cy = portrait_to_bind(*pupil)
+        iris += np.exp(-((x-cx)/.010)**2-((y-cy)/.0055)**2)*front
     focus = np.zeros_like(p)
     focus[:,1] = -.003*np.exp(-((np.abs(x)-.028)/.022)**2-((y-1.777)/.010)**2)*front
     smile = np.zeros_like(p)
     corners = np.exp(-((np.abs(x)-.024)/.016)**2-((y-1.687)/.012)**2)*front
     smile[:,0],smile[:,1] = np.sign(x)*.003*corners,.004*corners
     # Move the iris surface with a small gaze, easing to zero at the lash line.
-    iris = np.exp(-((np.abs(x)-.036)/.010)**2-((y-eye_y)/.0055)**2)*front
     look = np.zeros_like(p)
     look[:,0] = .0026*iris
     down = np.zeros_like(p)
@@ -383,6 +452,42 @@ def fit_jaw(attrs, faces):
     affected=(jaw>.001)
     normals=smooth_normals(p,faces,attrs['NORMAL'])
     attrs['NORMAL'][affected]=normals[affected]
+
+
+
+def fit_neck_and_shoulders(attrs, faces):
+    """Fit the exposed neck and deltoid contour before constructing the outfit."""
+    p=attrs['POSITION']
+    x,y,_=p.T
+    # Side offsets in the original bind frame. Rows 580--640 of the
+    # registered portrait show both exposed neck edges. Ease out into the
+    # trapezius below and mandibular angle above the photographed interval.
+    levels=[1.548,1.578,1.600,1.608,1.617,1.625,1.636,1.648,1.659]
+    offsets=[0,.005,.0142,.0144,.0140,.0116,.0080,.0025,0]
+    width=np.interp(y,levels,offsets)
+    lateral=smooth(.015,.057,np.abs(x))*(1-smooth(.135,.218,np.abs(x)))
+    shift=width*lateral
+    x-=np.sign(x)*shift
+    # In the standing reference the sleeve over each deltoid sits closer to
+    # the arm. Move its outer skin across the humerus, tapering to zero before
+    # the elbow. The clavicle and the shoulder-to-elbow distance stay fixed.
+    sign=np.sign(x)
+    relative=p.copy()
+    relative[:,0]=np.abs(x)
+    relative-=np.array([.1934,1.4722,-.0184])
+    upper=np.array([.1835,-.2400,-.0010])
+    upper/=np.linalg.norm(upper)
+    outward=np.array([-upper[1],upper[0],0.])
+    outward/=np.linalg.norm(outward)
+    along=relative@upper
+    side=relative@outward
+    taper=smooth(-.14,-.04,along)*(1-smooth(.035,.27,along))
+    correction=.0285*taper*smooth(.004,.076,side)*(1-smooth(.10,.17,np.abs(relative[:,2])))
+    p[:,0]-=sign*outward[0]*correction
+    p[:,1]-=outward[1]*correction
+    # Smooth normals on incident triangles, including both transition rings.
+    changed=np.unique(faces[((shift+correction)[faces]>0).any(axis=1)])
+    attrs['NORMAL'][changed]=smooth_normals(p,faces,attrs['NORMAL'])[changed]
 
 
 def hairline(p):

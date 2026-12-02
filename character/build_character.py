@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
-from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_jaw, portrait_chart, scalp_hair, surface_material, tessellate)
+from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_jaw, fit_neck_and_shoulders, portrait_chart, scalp_hair, surface_material, tessellate)
 
 COMP = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}
 SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -259,7 +259,7 @@ def add_surface(out, attrs, faces, name, material, **extras):
     indices={k:out.accessor(v,forms[k],5121 if k=='JOINTS_0' else 5126,k=='POSITION') for k,v in attrs.items()}
     primitive=dict(attributes=indices,indices=out.accessor(faces.reshape(-1,1),'SCALAR',5123),material=material)
     if name=='Skin':
-        shapes=facial_shapes(attrs['POSITION'])
+        shapes=facial_shapes(attrs['POSITION'], faces)
         extras['targetNames']=list(shapes)
         primitive['targets']=[]
         for delta in shapes.values():
@@ -315,6 +315,7 @@ def main():
     add_fabric_maps(out,assets/'ari-reference.jpg')
     attrs,faces=tessellate(stock,stock.j['meshes'][0]['primitives'][0])
     fit_jaw(attrs,faces)
+    fit_neck_and_shoulders(attrs,faces)
     p=attrs['POSITION']
     height=68*.0254
     scale=height/np.ptp(p[:,1])

@@ -62,7 +62,10 @@ const clips=[
     const seated=Math.max(0,Math.min(1,(t-.23)*1.17,(3.91-t)*.98));
     return {seated,seatHeight:.48,plantForSeat:seated>0,
       riseLoad:smooth(t,2.66,2.90)*(1-smooth(t,2.96,3.38))};
-  }}
+  }},
+  {name:'Carry, sip and lower the tumbler',duration:4,options:t=>({
+    holding:true,sip:smooth(t,1.05,1.9)*(1-smooth(t,2.5,3.35))
+  })}
 ];
 const validation=[];
 for(const clip of clips) {
@@ -99,7 +102,7 @@ for(const clip of clips) {
     if([0,Math.floor(frames*.36),Math.floor(frames*.70),frames].includes(frame)) {
       ari.root.updateMatrixWorld(true);
       validation.push({clip:clip.name,time:frame/30,
-        points:['Head','RightHand','LeftFoot'].map(end=>skin.skeleton.bones.find(b=>b.name.endsWith(end))
+        points:['Head','RightHand','RightHandThumb3','RightHandIndex3','LeftFoot'].map(end=>skin.skeleton.bones.find(b=>b.name.endsWith(end))
           .getWorldPosition(new T.Vector3()))});
     }
   }
@@ -128,7 +131,7 @@ for(const clip of replay.animations) {
   const skin=replay.scene.getObjectByName('Skin');
   for(const sample of validation.filter(v=>v.clip===clip.name)) {
     mixer.setTime(sample.time);replay.scene.updateMatrixWorld(true);
-    for(const [i,end] of ['Head','RightHand','LeftFoot'].entries()) {
+    for(const [i,end] of ['Head','RightHand','RightHandThumb3','RightHandIndex3','LeftFoot'].entries()) {
       const pos=skin.skeleton.bones.find(b=>b.name.endsWith(end)).getWorldPosition(new T.Vector3());
       assert.ok(pos.distanceTo(sample.points[i])<.0001,clip.name+' '+end+' differs from game pose');
     }
@@ -136,4 +139,4 @@ for(const clip of replay.animations) {
   mixer.stopAllAction();mixer.uncacheRoot(replay.scene);
 }
 await writeFile(destination,result);
-console.log('Wrote and replayed four clips:',destination);
+console.log('Wrote and replayed '+clips.length+' clips:',destination);

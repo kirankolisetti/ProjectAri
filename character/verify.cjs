@@ -176,7 +176,8 @@ function verifyAnatomy(ari, THREE) {
   }
   assert.equal(reached.size,neighbors.size,'Anatomical surfaces disconnected from the scalp');
   let neutralHeight;
-  for(const pose of [{},{seated:1,seatHeight:.48,riseLoad:1,plantForSeat:true},
+  for(const pose of [{},{reach:1,reachTarget:new THREE.Vector3(.48,1.61,.46)},
+          {reach:1,reachTarget:new THREE.Vector3(-.48,1.61,.46)}, {seated:1,seatHeight:.48,riseLoad:1,plantForSeat:true},
           {reach:1,reachTarget:new THREE.Vector3(.23,.08,.35)}]){
     for(let i=0;i<90;i++)ari.update(1/60,pose);
     ari.root.updateMatrixWorld(true);
@@ -190,6 +191,57 @@ function verifyAnatomy(ari, THREE) {
     }
   }
   console.log('Neutral sole to scalp: '+(neutralHeight*100).toFixed(2)+' cm. Continuous closed skin and animated neck seams verified.');
+}
+
+function verifyShoulderSilhouette(ari, THREE) {
+  // Upper-sleeve widths on the supplied 1672 × 941 standing portrait.
+  // Register centimetres per pixel with the eye and floor in the same image.
+  ari.reset();
+  ari.root.updateMatrixWorld(true);
+  const mmPerPixel=(ari.getEyePosition(new THREE.Vector3()).y-.001)*1000/(868-189);
+  const lines=[[290,191],[295,196],[300,200],[305,204],[310,205],[315,205],[320,207]]
+    .map(([row,width])=>({y:.001+(868-row)*mmPerPixel/1000,width:width*mmPerPixel,min:Infinity,max:-Infinity}));
+  for(const name of ['Cotton_Tee','Sleeve_and_Hem','Crew_Neck']){
+    const mesh=ari.root.getObjectByName(name);
+    const index=mesh.geometry.index.array;
+    const points=Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>
+      mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
+    for(let i=0;i<index.length;i+=3)for(let k=0;k<3;k++){
+      const a=points[index[i+k]],b=points[index[i+(k+1)%3]];
+      for(const cut of lines){
+        if((a.y<cut.y)===(b.y<cut.y))continue;
+        const x=a.x+(b.x-a.x)*(cut.y-a.y)/(b.y-a.y);
+        cut.min=Math.min(cut.min,x);cut.max=Math.max(cut.max,x);
+      }
+    }
+  }
+  const rms=Math.sqrt(lines.reduce((sum,cut)=>sum+((cut.max-cut.min)*1000-cut.width)**2,0)/lines.length);
+  assert.ok(rms<10,'Standing shirt exceeds 10 mm RMS against the registered shoulder widths');
+  console.log('Standing shoulder silhouette across seven sleeve rows: '+rms.toFixed(2)+' mm RMS.');
+}
+
+function verifyGrip(ari, THREE, measureTumblerGrip) {
+  const skin=ari.root.getObjectByName('Skin');
+  const center=new THREE.Vector3(), rotation=new THREE.Quaternion();
+  let penetration=0, padError=0, opposition=180;
+  for (const hz of [30,60,120]){
+    ari.reset();
+    ari.root.position.set(1.2,.08,-.7);
+    ari.root.rotation.y=.92;
+    for(let i=0;i<hz*2;i++)ari.update(1/hz,{holding:true});
+    for(const sip of [0,.3,.66,.84,1,.5,0]){
+      ari.update(1/hz,{holding:true,sip});
+      ari.root.updateMatrixWorld(true);
+      ari.getCupPose(center,rotation);
+      const contact=measureTumblerGrip(skin,center,rotation);
+      penetration=Math.max(penetration,contact.penetrationMm);
+      padError=Math.max(padError,contact.padErrorMm);
+      opposition=Math.min(opposition,contact.oppositionDeg);
+    }
+  }
+  assert.ok(padError<1.5 && penetration<1.5,'Finger/tumbler contact exceeded 1.5 mm');
+  assert.ok(opposition>110,'Thumb did not oppose the fingers');
+  console.log('Tumbler pad error '+padError.toFixed(2)+' mm, deepest vertex '+penetration.toFixed(2)+' mm, minimum thumb opposition '+opposition.toFixed(1)+' degrees.');
 }
 
 function verifySip(ari, THREE) {
@@ -225,7 +277,7 @@ function verifySip(ari, THREE) {
       }
       if (frame===fps*3) {
         assert.ok(angle < .001,'Finished sip left the tumbler tilted');
-        assert.ok(center.distanceTo(ari.getHandPosition(lip))<.002,'Finished sip lost the carry grip');
+        assert.ok(Math.abs(center.distanceTo(ari.getHandPosition(lip))-.0572)<.002,'Finished sip lost the fitted palm offset');
       }
     }
   }
@@ -243,7 +295,7 @@ async function verify() {
     return this.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
   };
   THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture();
-  const { createAri } = await import(new URL('character/ari.js', base).href);
+  const { createAri, measureTumblerGrip } = await import(new URL('character/ari.js', base).href);
   const point = new THREE.Vector3();
   await verifyMidstance(createAri, THREE);
   await verifyBraking(createAri,THREE);
@@ -256,6 +308,7 @@ async function verify() {
       mesh.name+' changed authored bind positions at load time');
   });
   verifyAnatomy(player,THREE);
+  verifyShoulderSilhouette(player,THREE);
   for (const fps of [30,60,120]) {
     const distances=[];
     for (const [angle,rate] of [[Math.PI/2,1.88],[-Math.PI,-1.88],[Math.PI,5.5]]) {
@@ -264,6 +317,7 @@ async function verify() {
     console.log('Stationary +90/−180/fast +180 at '+fps+' Hz, cumulative support-foot travel in cm: '+distances.join(' / '));
   }
   verifySip(await createAri(),THREE);
+  verifyGrip(await createAri(),THREE,measureTumblerGrip);
 
   for (const speed of [.6, 1.4, 2.2]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');

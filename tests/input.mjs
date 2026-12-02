@@ -52,7 +52,7 @@ function checkSeatContact(height, front) {
     actor.worldToLocal(p);
     if(Math.abs(p.x)<.13 && p.z>-.21 && p.z<front) contact=Math.min(contact,p.y);
   }
-  assert.ok(Math.abs(contact-height)<.016,'Seat at '+height+' m, measured rear trouser contact '+contact);
+  assert.ok(Math.abs(contact-height)<.003,'Seat at '+height+' m, measured rear trouser contact '+contact);
   console.log('PASS seated trouser contact at '+height+' m: '+((contact-height)*1000).toFixed(1)+' mm');
 }
 
@@ -307,7 +307,7 @@ function assertSip(start, interrupt = false) {
     closest = Math.min(closest, gap);
     peakTilt = Math.max(peakTilt, tilt);
     peakHeight = Math.max(peakHeight, cupVisual.position.y - carry.y);
-    assert.ok(grip().distanceTo(cupVisual.position) < .045, 'Hand clipped away from the held cup');
+    assert.ok(Math.abs(grip().distanceTo(cupVisual.position)-.0572) < .006, 'Sip shifted the fitted tumbler within the hand');
     if (gap < .025 && tilt > .35) contactFrames++;
     if (interrupt && i === Math.floor(cupHz*.44)) {
       tap('KeyE');

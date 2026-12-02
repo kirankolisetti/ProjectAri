@@ -14,7 +14,9 @@ python3 character/build_character.py --stock /path/to/MaleBasemesh.zip
 
 This creates `character/ari.glb`. You can also copy the GLB supplied in the private 5′8″ build to that path. Its textures, skin weights, skeleton and facial shape keys are embedded. For visual inspection in Blender, use **File → Import → glTF 2.0** and switch to Material Preview. The standalone apartment HTML contains the same model.
 
-For an editable copy with four clips, run `node tools/export_motion.mjs Ari-5ft8-Motion.glb`. The export samples the game rig during idle, walking, a floor reach and a sofa transfer. Each clip can be selected in Blender’s Action Editor. The exporter replays the glTF and compares the head, hand and foot positions with the game before saving.
+For an editable copy with five clips, run `node tools/export_motion.mjs Ari-5ft8-Motion.glb`. The export samples the game rig during idle, walking, a floor reach, a sofa transfer and a sip. Each clip can be selected in Blender’s Action Editor. The exporter replays the glTF and compares the head, hand and foot positions with the game before saving.
+
+The anthropometry review compares the corrected model with the supplied atlas and Ari’s portraits. It includes the skin measurements, grip and seating results, and commands for rerunning them. [Model measurements and verification](docs/anthropometry-review.md)
 
 ## Play
 
@@ -50,7 +52,7 @@ The local acceptance suite uses Node 22.15 or later.
 node tests/run-all.mjs
 ```
 
-The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 21-step apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
+The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 22-check apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
 
 ## Asset provenance
 

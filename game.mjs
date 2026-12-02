@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {setupUI} from './ui.mjs'
-import {createAri} from './character/ari.js'
+import {createAri,measureTumblerGrip} from './character/ari.js'
 import {ApartmentSimulation} from './simulation.mjs'
 import {roomAt,spawn,tumblerSpawn,buildApartment} from './world/apartment.mjs'
 import {buildLiving} from './world/living.mjs'
@@ -205,7 +205,7 @@ function interact(){
   }
   const a=nearest();if(!a)return
   if(a.kind==='drop'){
-    ari.getHandPosition(pHand);sim.drop(pHand,{x:sim.player.vx,y:-.06,z:sim.player.vz});return
+    ari.getCupPose(cupCenter,cupRotation);sim.drop(cupCenter,{x:sim.player.vx,y:-.06,z:sim.player.vz});return
   }
   const end=findStance(a),route=end&&approachRoute(end)
   if(!route){ui.toast('Step closer to '+(a.kind==='cup'?'the tumbler':'the control'));return}
@@ -235,7 +235,7 @@ function move(dt,pad){
     else{const gain=Math.min(.88,d*4);dx=gain*ox/d;dz=gain*oz/d;run=false}
   }
   const locked=Boolean(seat||gesture&&!gesture.releasedAt)
-  ari.getHandPosition(pHand);sim.advance(dt,{x:dx,z:dz,run,locked,hand:pHand})
+  ari.getCupPose(cupCenter,cupRotation);sim.advance(dt,{x:dx,z:dz,run,locked,hand:cupCenter})
   turnVelocity=0
   if(gesture?.gripSide&&!gesture.releasedAt)reach.copy(gesture.a.getTarget(gesture.gripSide))
   if(seat)face(seat.seat.yaw,dt)
@@ -431,7 +431,7 @@ async function boot(){
     const pos=new T.Vector3()
     const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
     const faceMesh=ari.root.getObjectByName('Skin')
-    window.apartmentQA={pose:()=>({
+    window.apartmentQA={tumblerContact:()=>measureTumblerGrip(faceMesh,cupMesh.position,cupMesh.quaternion),pose:()=>({
       time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
       blink:faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink],
       eyes:ari.getEyePosition(pos).toArray(),
