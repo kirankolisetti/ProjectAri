@@ -19,11 +19,10 @@ registerHooks({
 
 // Track one physical skin vertex under each midfoot throughout flat midstance.
 // Using the same vertex captures fore/aft skating even when sole height is correct.
-function measureMidstanceDrift(ari, THREE, speed, fps) {
-  const skin = ari.root.getObjectByName('Skin');
+function soleMarkers(skin, THREE) {
   const vertices = skin.geometry.getAttribute('position');
   const point = new THREE.Vector3();
-  const feet = ['RightFoot', 'LeftFoot'].map((name, i) => {
+  return ['RightFoot', 'LeftFoot'].map((name, i) => {
     const ankle = skin.skeleton.bones.find(b => b.name.endsWith(name)).getWorldPosition(new THREE.Vector3());
     let best = Infinity, index = -1;
     for (let j = 0; j < vertices.count; j++) {
@@ -36,7 +35,11 @@ function measureMidstanceDrift(ari, THREE, speed, fps) {
     assert.ok(index >= 0, 'Missing sole marker on ' + name);
     return { index, phaseOffset: i * .5, start: new THREE.Vector3(), active: false, cycles: 0 };
   });
+}
 
+function measureMidstanceDrift(ari, THREE, speed, fps) {
+  const skin = ari.root.getObjectByName('Skin');
+  const feet = soleMarkers(skin, THREE), point = new THREE.Vector3();
   let maxDrift = 0;
   for (let frame = 0; frame < fps * 20; frame++) {
     ari.root.position.z += speed / fps;
@@ -58,6 +61,36 @@ function measureMidstanceDrift(ari, THREE, speed, fps) {
   }
   assert.ok(feet.every(foot => foot.cycles >= 3), 'Too few measured footfalls');
   return maxDrift;
+}
+
+function checkPivot(ari, THREE, fps, angle, rate) {
+  const skin = ari.root.getObjectByName('Skin'), point = new THREE.Vector3();
+  const feet = soleMarkers(skin,THREE);
+  const frames = Math.ceil(Math.abs(angle/rate)*fps);
+  const actualRate = angle*fps/frames;
+  let supportTravel = 0;
+  for (const foot of feet) foot.peak = 0;
+  for (let frame=0;frame<=frames+fps;frame++) {
+    const turning = frame>0 && frame<=frames;
+    if (turning) ari.root.rotation.y += actualRate/fps;
+    ari.update(1/fps,{turnRate:turning?actualRate:0});
+    ari.root.updateMatrixWorld(true);
+    let leastTravel = Infinity;
+    for (const foot of feet) {
+      skin.getVertexPosition(foot.index,point).applyMatrix4(skin.matrixWorld);
+      assert.ok(point.y>=-.002,'Pivot penetrated the tile');
+      if (point.y<.019 && foot.start.y<.019) {
+        leastTravel = Math.min(leastTravel,Math.hypot(point.x-foot.start.x,point.z-foot.start.z));
+      }
+      foot.start.copy(point);
+      foot.peak = Math.max(foot.peak,point.y);
+    }
+    if (turning) supportTravel += leastTravel;
+  }
+  assert.ok(supportTravel<.015,'Stationary turn dragged the support foot '+supportTravel+' m');
+  assert.ok(feet.every(foot=>foot.peak>.025 && foot.peak<.085 && foot.start.y<.019),
+    'Both feet must take a step and finish back on the floor');
+  return supportTravel*100;
 }
 
 async function verifyMidstance(createAri, THREE) {
@@ -128,6 +161,13 @@ async function verify() {
   const { createAri } = await import(new URL('character/ari.js', base).href);
   const point = new THREE.Vector3();
   await verifyMidstance(createAri, THREE);
+  for (const fps of [30,60,120]) {
+    const distances=[];
+    for (const [angle,rate] of [[Math.PI/2,1.88],[-Math.PI,-1.88],[Math.PI,5.5]]) {
+      distances.push(checkPivot(await createAri(),THREE,fps,angle,rate).toFixed(2));
+    }
+    console.log('Stationary +90/−180/fast +180 at '+fps+' Hz, cumulative support-foot travel in cm: '+distances.join(' / '));
+  }
   verifySip(await createAri(),THREE);
 
   for (const speed of [.6, 1.4, 2.2]) {
@@ -156,16 +196,28 @@ async function verify() {
   const target = new THREE.Vector3(3.48,.10,-2.80);
   for (let frame=0; frame<120; frame++) ari.update(1/60,{reach:1,reachTarget:target});
   assert.ok(ari.getHandPosition(point).distanceTo(target) < .02, 'Palm missed the floor-level object');
-  for (let frame=0; frame<120; frame++) ari.update(1/60,{seated:true,seatHeight:.48});
-  ari.root.updateMatrixWorld(true);
-  const pants = ari.root.getObjectByName('Cotton_Trousers');
-  let seat = Infinity;
-  for (let i=0; i<pants.geometry.attributes.position.count; i++) {
-    pants.getVertexPosition(i,point).applyMatrix4(pants.matrixWorld);
-    ari.root.worldToLocal(point);
-    if (Math.abs(point.x)<.13 && point.z>-.21 && point.z<.02) seat = Math.min(seat,point.y);
+  const skin = ari.root.getObjectByName('Skin'), pants = ari.root.getObjectByName('Cotton_Trousers');
+  const original = skin.geometry.attributes.position;
+  for (const seatHeight of [.48,.56]) {
+    for (let frame=0;frame<120;frame++) ari.update(1/60,{seated:true,seatHeight});
+    ari.root.updateMatrixWorld(true);
+    let seat=Infinity;
+    const soles=[Infinity,Infinity];
+    for(let i=0;i<pants.geometry.attributes.position.count;i++){
+      pants.getVertexPosition(i,point).applyMatrix4(pants.matrixWorld);
+      ari.root.worldToLocal(point);
+      if(Math.abs(point.x)<.13 && point.z>-.21 && point.z<.02)seat=Math.min(seat,point.y);
+    }
+    for(let i=0;i<original.count;i++){
+      if(original.getY(i)>=.075)continue;
+      skin.getVertexPosition(i,point).applyMatrix4(skin.matrixWorld);
+      const side=Number(original.getX(i)>0);
+      soles[side]=Math.min(soles[side],point.y);
+    }
+    assert.ok(seat>seatHeight-.04 && seat<seatHeight+.01,'Clothing missed seat at '+seatHeight+' m, contact '+seat);
+    assert.ok(soles.every(y=>y>=-.001&&y<.004),'Seated soles lost floor contact: '+soles);
+    console.log('Seat '+seatHeight+' m, sole heights in mm: '+soles.map(y=>(y*1000).toFixed(1)).join(' / '));
   }
-  assert.ok(seat>.445 && seat<.49, 'Seated body missed the cushion, contact y=' +seat);
   console.log('Passed purchased rig, sole contact at three speeds, rotated floor pickup, and seated contact.');
 }
 verify().catch(err => { console.error(err); process.exitCode = 1; });

@@ -80,6 +80,7 @@ export class ApartmentSimulation {
     this.world.defaultContactMaterial.restitution = 0.14;
     this.world.solver.iterations = 14;
     this.boxes = [];
+    this.movingBoxes = new Map();
     this.timeBank = 0;
     this.player = {};
     this.placePlayer(start);
@@ -98,6 +99,7 @@ export class ApartmentSimulation {
   }
 
   placePlayer({ x, y = 0, z }) {
+    this.timeBank = 0;
     Object.assign(this.player, {
       x, y, z, vx: 0, vy: 0, vz: 0, speed: 0, grounded: y <= EPSILON,
       radius: RADIUS, height: HEIGHT
@@ -126,8 +128,16 @@ export class ApartmentSimulation {
     const index = this.boxes.findIndex(box => box === idOrBox || box.id === idOrBox);
     if (index < 0) return false;
     this.world.removeBody(this.boxes[index].body);
+    this.movingBoxes.delete(this.boxes[index]);
     this.boxes.splice(index, 1);
     return true;
+  }
+
+  animateBox(box, advancePose) {
+    box.body.type = Body.KINEMATIC;
+    box.body.allowSleep = false;
+    this.syncBox(box);
+    this.movingBoxes.set(box, advancePose);
   }
 
   syncBox(box) {
@@ -194,14 +204,18 @@ export class ApartmentSimulation {
     return true;
   }
 
-  followHand(hand, orientation) {
-    if (!validPoint(hand)) return;
-    const cup = this.tumbler;
+  constrainCup(hand, result) {
     const shoulder = { x: this.player.x, y: this.player.y + 1.30, z: this.player.z };
     const t = this.castSegment(shoulder, hand, CUP_HEIGHT / 2, { filter: 'blocksProps' });
-    cup.x = shoulder.x + (hand.x - shoulder.x) * t;
-    cup.y = shoulder.y + (hand.y - shoulder.y) * t;
-    cup.z = shoulder.z + (hand.z - shoulder.z) * t;
+    result.x = shoulder.x + (hand.x - shoulder.x) * t;
+    result.y = shoulder.y + (hand.y - shoulder.y) * t;
+    result.z = shoulder.z + (hand.z - shoulder.z) * t;
+    return result;
+  }
+
+  followHand(hand, orientation) {
+    if (!validPoint(hand)) return;
+    const cup = this.constrainCup(hand,this.tumbler);
     cup.vx = cup.vy = cup.vz = 0;
     this.cupBody.position.set(cup.x, cup.y, cup.z);
     if (orientation) this.cupBody.quaternion.copy(orientation);
@@ -245,6 +259,15 @@ export class ApartmentSimulation {
 
   step(input) {
     for (const box of this.boxes) this.syncBox(box);
+    // Drive hinges at the same rate as the loose prop. A kinematic body with
+    // surface velocity can wake, tip and push a sleeping cup on contact.
+    for (const [box, advancePose] of this.movingBoxes) {
+      const yaw = box.yaw, body = box.body;
+      advancePose(DT);
+      updateBoxFrame(box);
+      body.velocity.set((box.x-body.position.x)/DT, (box.y-body.position.y)/DT, (box.z-body.position.z)/DT);
+      body.angularVelocity.set(0, (box.yaw-yaw)/DT, 0);
+    }
     const p = this.player;
     if (input.locked) {
       p.vx = p.vy = p.vz = p.speed = 0;
@@ -279,7 +302,7 @@ export class ApartmentSimulation {
     // radius. Resolve contacts in the box's local frame to preserve wall slide.
     const maxSupport = p.y + (p.grounded ? STEP_UP : 0) + EPSILON;
     let support = 0;
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let changed = false;
       for (const box of this.boxes) {
         if (!box.enabled || !box.blocksPlayer) continue;
@@ -297,11 +320,16 @@ export class ApartmentSimulation {
         changed = true;
       }
       if (!changed) break;
+      // In a narrowing gap, a second contact can undo the first. Keep the
+      // last feasible position if projections still conflict this tick.
+      if (pass===7 && this.querySolid({x:p.x,y:maxSupport,z:p.z},RADIUS,HEIGHT-(maxSupport-p.y))) {
+        p.x=oldX; p.z=oldZ; p.vx=0; p.vz=0;
+      }
     }
     for (const box of this.boxes) {
       const top = box.y + box.h / 2;
       if (!box.enabled || !box.blocksPlayer || top <= support || top > maxSupport) continue;
-      if (horizontalContact(box, p.x, p.z, RADIUS * 0.8)) support = top;
+      if (horizontalContact(box, p.x, p.z, RADIUS)) support = top;
     }
     p.vy -= GRAVITY * DT;
     p.y += p.vy * DT;

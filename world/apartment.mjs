@@ -120,9 +120,12 @@ export function buildApartment(ctx) {
     }
     const point={id,x:4.96,z,radius:1.18,gripSide,getTarget,retreat:from=>({x:from.x<5?4.63:6.18,z}),
       kind:'toggle',label:on=>(on?'Close ':'Open ')+title.toLowerCase(),initial:true,
-      onChange:on=>{goal=on?opened:closed;angularSpeed=0}}
+      onChange(on, reset=false){
+        goal=on?opened:closed;angularSpeed=0
+        if(reset){angle=goal;pose(angle);sim.syncBox?.(collider)}
+      }}
     action(point)
-    updates.push(dt=>{
+    function advanceDoor(dt){
       if(Math.abs(goal-angle)<.002) return
       angularSpeed=Math.min(2.4,angularSpeed+dt*5)
       const delta=Math.sign(goal-angle)*Math.min(Math.abs(goal-angle),dt*angularSpeed), next=angle+delta
@@ -131,7 +134,9 @@ export function buildApartment(ctx) {
       // Stop a swinging leaf at Ari's body, then continue once he steps clear.
       if(Math.abs(side)<.27 && along>-.15 && along<leafLength+.2){angularSpeed=0;return}
       angle=next;pose(angle)
-    })
+    }
+    if(sim.animateBox)sim.animateBox(collider,advanceDoor)
+    else updates.push(advanceDoor)
   }
   door('bed-door','Bedroom door',3.35,1.07,-1)
   door('bath-door','Bathroom door',5.55,1.04,1)

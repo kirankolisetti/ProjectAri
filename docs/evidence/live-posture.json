@@ -1,0 +1,569 @@
+{
+  "date": "2026-12-02",
+  "baseCommit": "1e035cdd4c4c66c04dbad7cb8aef6a2f2f2db8ca",
+  "environment": "Google Chrome on macOS, locally served packaged WebGL game, generated keyboard events and a wall clock. The original gameplay and rig use the same read-only joint sampler as the revised build. Both measured runs used the same posture route with recording disabled. The movie uses a separate passing recording run.",
+  "before": {
+    "suite": "apartment-posture-baseline",
+    "status": "failed",
+    "checks": [
+      {
+        "name": "Apartment renders with Ari’s rig",
+        "status": "passed",
+        "bones": 52,
+        "lastRenderDrawCalls": 1
+      },
+      {
+        "name": "W moves Ari forward",
+        "status": "passed",
+        "displacementM": 0.306,
+        "room": "living"
+      },
+      {
+        "name": "Paused game ignores movement",
+        "status": "passed"
+      },
+      {
+        "name": "Escape resumes gameplay",
+        "status": "passed"
+      },
+      {
+        "name": "Walk transfers weight over the supporting foot and brakes",
+        "status": "failed",
+        "midstanceRiseCm": -1.67,
+        "shiftTowardSupportCm": 0.33,
+        "midstanceSamples": 25,
+        "contactSamples": 23
+      },
+      {
+        "name": "Carry through a doorway with the right hand",
+        "status": "passed",
+        "peakPalmToCupCenterCm": 0
+      },
+      {
+        "name": "A cancelled floor reach recovers continuously",
+        "status": "failed",
+        "peakUpwardPelvisMps": 10.15,
+        "cupStillOnFloor": true
+      },
+      {
+        "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+        "status": "failed",
+        "pelvisDropCm": 58.3,
+        "palmToCupCenterCm": 3.12,
+        "freePalmToThighAxisCm": 12.75
+      },
+      {
+        "name": "Align and keep both feet planted on the sofa transfer",
+        "status": "failed",
+        "turnRemainingAtDescentDeg": 83.05,
+        "peakFootExcursionCm": 43.97,
+        "forwardHingeDeg": 2.38,
+        "seatedHipHeightCm": 72.82
+      },
+      {
+        "name": "Reverse a partial sit and retain the held cup",
+        "status": "failed",
+        "reversedAt": 0.22,
+        "riseCm": 0.86
+      },
+      {
+        "name": "Align and keep both feet planted on the bed transfer",
+        "status": "failed",
+        "turnRemainingAtDescentDeg": 66.92,
+        "peakFootExcursionCm": 29.47,
+        "forwardHingeDeg": 2.72,
+        "seatedHipHeightCm": 79.12
+      },
+      {
+        "name": "First-person eye height follows the body on standing",
+        "status": "failed",
+        "eyeRiseCm": 40,
+        "neckRiseCm": 20.34
+      }
+    ],
+    "elapsedMs": 35962,
+    "message": "Walk transfers weight over the supporting foot and brakes / A cancelled floor reach recovers continuously / Floor pickup lowers the hips, braces the free hand and reaches the cup / Align and keep both feet planted on the sofa transfer / Reverse a partial sit and retain the held cup / Align and keep both feet planted on the bed transfer / First-person eye height follows the body on standing"
+  },
+  "after": {
+    "suite": "apartment-posture-v1",
+    "status": "passed",
+    "checks": [
+      {
+        "name": "Apartment renders with Ari’s rig",
+        "status": "passed",
+        "bones": 52,
+        "lastRenderDrawCalls": 1
+      },
+      {
+        "name": "W moves Ari forward",
+        "status": "passed",
+        "displacementM": 0.306,
+        "room": "living"
+      },
+      {
+        "name": "Paused game ignores movement",
+        "status": "passed"
+      },
+      {
+        "name": "Escape resumes gameplay",
+        "status": "passed"
+      },
+      {
+        "name": "Walk transfers weight over the supporting foot and brakes",
+        "status": "passed",
+        "midstanceRiseCm": 2.37,
+        "shiftTowardSupportCm": 2.12,
+        "midstanceSamples": 20,
+        "contactSamples": 22
+      },
+      {
+        "name": "Carry through a doorway with the right hand",
+        "status": "passed",
+        "peakPalmToCupCenterCm": 0
+      },
+      {
+        "name": "A cancelled floor reach recovers continuously",
+        "status": "passed",
+        "peakUpwardPelvisMps": 1.45,
+        "cupStillOnFloor": true
+      },
+      {
+        "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+        "status": "passed",
+        "pelvisDropCm": 58.28,
+        "palmToCupCenterCm": 2.74,
+        "freePalmToThighAxisCm": 5.63
+      },
+      {
+        "name": "Align and keep both feet planted on the sofa transfer",
+        "status": "passed",
+        "turnRemainingAtDescentDeg": 0,
+        "peakFootExcursionCm": 0.05,
+        "forwardHingeDeg": 24.43,
+        "seatedHipHeightCm": 66.4
+      },
+      {
+        "name": "Reverse a partial sit and retain the held cup",
+        "status": "passed",
+        "reversedAt": 0.27,
+        "riseCm": 5.69
+      },
+      {
+        "name": "Align and keep both feet planted on the bed transfer",
+        "status": "passed",
+        "turnRemainingAtDescentDeg": 0,
+        "peakFootExcursionCm": 0,
+        "forwardHingeDeg": 24.6,
+        "seatedHipHeightCm": 74.4
+      },
+      {
+        "name": "First-person eye height follows the body on standing",
+        "status": "passed",
+        "eyeRiseCm": 23.25,
+        "neckRiseCm": 23.26
+      }
+    ],
+    "elapsedMs": 38995
+  },
+  "fullApartmentTour": {
+    "suite": "apartment-tour-v1",
+    "status": "passed",
+    "checks": [
+      {
+        "name": "Apartment renders with Ari’s rig",
+        "status": "passed",
+        "bones": 52,
+        "lastRenderDrawCalls": 1
+      },
+      {
+        "name": "W moves Ari forward",
+        "status": "passed",
+        "displacementM": 0.33,
+        "room": "living"
+      },
+      {
+        "name": "Paused game ignores movement",
+        "status": "passed"
+      },
+      {
+        "name": "Escape resumes gameplay",
+        "status": "passed"
+      },
+      {
+        "name": "Pick up the steel tumbler with E",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Drink with F and return the cup to carry",
+        "status": "passed",
+        "riseM": 0.576,
+        "returnErrorM": 0
+      },
+      {
+        "name": "Place the tumbler on the table and settle",
+        "status": "passed",
+        "releaseHeightM": 0.822,
+        "restingHeightM": 0.819
+      },
+      {
+        "name": "Pick up the tumbler again",
+        "status": "passed"
+      },
+      {
+        "name": "Sit, drink and stand at the sofa",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Operate bed-door in both directions",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Sit, drink and stand at the bed",
+        "status": "passed",
+        "room": "bedroom"
+      },
+      {
+        "name": "Operate bath-door in both directions",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Place the cup on the kitchen counter",
+        "status": "passed",
+        "cupCenterM": 0.959
+      },
+      {
+        "name": "Operate kitchen-tap in both directions",
+        "status": "passed",
+        "room": "kitchen"
+      },
+      {
+        "name": "Operate basin-tap in both directions",
+        "status": "passed",
+        "room": "bathroom"
+      },
+      {
+        "name": "Operate shower in both directions",
+        "status": "passed",
+        "room": "bathroom"
+      },
+      {
+        "name": "Operate bed-fan in both directions",
+        "status": "passed",
+        "room": "bedroom"
+      },
+      {
+        "name": "Operate bedside-lamp in both directions",
+        "status": "passed",
+        "room": "bedroom"
+      },
+      {
+        "name": "Operate television in both directions",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Operate living-fan in both directions",
+        "status": "passed",
+        "room": "living"
+      },
+      {
+        "name": "Return to the starting position",
+        "status": "passed",
+        "distanceM": 0.02
+      }
+    ],
+    "elapsedMs": 103649
+  },
+  "simulatedFrameRates": {
+    "30": {
+      "suite": "apartment-posture-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.306,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Walk transfers weight over the supporting foot and brakes",
+          "status": "passed",
+          "midstanceRiseCm": 2.32,
+          "shiftTowardSupportCm": 2.29,
+          "midstanceSamples": 17,
+          "contactSamples": 14
+        },
+        {
+          "name": "Carry through a doorway with the right hand",
+          "status": "passed",
+          "peakPalmToCupCenterCm": 0
+        },
+        {
+          "name": "A cancelled floor reach recovers continuously",
+          "status": "passed",
+          "peakUpwardPelvisMps": 1.51,
+          "cupStillOnFloor": true
+        },
+        {
+          "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+          "status": "passed",
+          "pelvisDropCm": 58.29,
+          "palmToCupCenterCm": 2.21,
+          "freePalmToThighAxisCm": 5.54
+        },
+        {
+          "name": "Align and keep both feet planted on the sofa transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0,
+          "forwardHingeDeg": 24.32,
+          "seatedHipHeightCm": 66.4
+        },
+        {
+          "name": "Reverse a partial sit and retain the held cup",
+          "status": "passed",
+          "reversedAt": 0.27,
+          "riseCm": 5.67
+        },
+        {
+          "name": "Align and keep both feet planted on the bed transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0.55,
+          "forwardHingeDeg": 24.48,
+          "seatedHipHeightCm": 74.4
+        },
+        {
+          "name": "First-person eye height follows the body on standing",
+          "status": "passed",
+          "eyeRiseCm": 23.14,
+          "neckRiseCm": 23.13
+        }
+      ],
+      "elapsedMs": 38767
+    },
+    "60": {
+      "suite": "apartment-posture-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.259,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Walk transfers weight over the supporting foot and brakes",
+          "status": "passed",
+          "midstanceRiseCm": 2.34,
+          "shiftTowardSupportCm": 2.35,
+          "midstanceSamples": 33,
+          "contactSamples": 29
+        },
+        {
+          "name": "Carry through a doorway with the right hand",
+          "status": "passed",
+          "peakPalmToCupCenterCm": 0
+        },
+        {
+          "name": "A cancelled floor reach recovers continuously",
+          "status": "passed",
+          "peakUpwardPelvisMps": 1.5,
+          "cupStillOnFloor": true
+        },
+        {
+          "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+          "status": "passed",
+          "pelvisDropCm": 58.28,
+          "palmToCupCenterCm": 2.07,
+          "freePalmToThighAxisCm": 5.57
+        },
+        {
+          "name": "Align and keep both feet planted on the sofa transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0.06,
+          "forwardHingeDeg": 24.43,
+          "seatedHipHeightCm": 66.4
+        },
+        {
+          "name": "Reverse a partial sit and retain the held cup",
+          "status": "passed",
+          "reversedAt": 0.27,
+          "riseCm": 5.69
+        },
+        {
+          "name": "Align and keep both feet planted on the bed transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0,
+          "forwardHingeDeg": 24.61,
+          "seatedHipHeightCm": 74.4
+        },
+        {
+          "name": "First-person eye height follows the body on standing",
+          "status": "passed",
+          "eyeRiseCm": 23.27,
+          "neckRiseCm": 23.27
+        }
+      ],
+      "elapsedMs": 38283
+    },
+    "120": {
+      "suite": "apartment-posture-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.306,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Walk transfers weight over the supporting foot and brakes",
+          "status": "passed",
+          "midstanceRiseCm": 2.33,
+          "shiftTowardSupportCm": 2.35,
+          "midstanceSamples": 33,
+          "contactSamples": 30
+        },
+        {
+          "name": "Carry through a doorway with the right hand",
+          "status": "passed",
+          "peakPalmToCupCenterCm": 0
+        },
+        {
+          "name": "A cancelled floor reach recovers continuously",
+          "status": "passed",
+          "peakUpwardPelvisMps": 1.49,
+          "cupStillOnFloor": true
+        },
+        {
+          "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+          "status": "passed",
+          "pelvisDropCm": 58.2,
+          "palmToCupCenterCm": 2.26,
+          "freePalmToThighAxisCm": 5.62
+        },
+        {
+          "name": "Align and keep both feet planted on the sofa transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0.1,
+          "forwardHingeDeg": 24.55,
+          "seatedHipHeightCm": 66.4
+        },
+        {
+          "name": "Reverse a partial sit and retain the held cup",
+          "status": "passed",
+          "reversedAt": 0.24,
+          "riseCm": 4.46
+        },
+        {
+          "name": "Align and keep both feet planted on the bed transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0,
+          "forwardHingeDeg": 24.81,
+          "seatedHipHeightCm": 74.4
+        },
+        {
+          "name": "First-person eye height follows the body on standing",
+          "status": "passed",
+          "eyeRiseCm": 23.27,
+          "neckRiseCm": 23.29
+        }
+      ],
+      "elapsedMs": 37583
+    }
+  },
+  "gameplayFilesSha256": {
+    "game.mjs": "b680a27742129fc2e2b4ee4e23806f702f2090ebec784b30f25ba94132af9777",
+    "character/ari.js": "7f20db0b5750e1a69af8e018eaadafebca69d5fff32ec00714bddbe0046c4d3d",
+    "world/wetrooms.mjs": "87e71a75f2f1c6ab9d999d2ac98ba506790b3dc3d7ff996526cf7f31514ccd2b"
+  },
+  "movieChapters": [
+    {
+      "action": "Walking through a doorway",
+      "startsAt": 0.0,
+      "jason": [
+        28.104,
+        30.437
+      ],
+      "ariSeconds": 2.998
+    },
+    {
+      "action": "Carrying a drink",
+      "startsAt": 10.21,
+      "jason": [
+        278.578,
+        280.411
+      ],
+      "ariSeconds": 2.502
+    },
+    {
+      "action": "Bending to floor level",
+      "startsAt": 18.42,
+      "jason": [
+        43.237,
+        45.571
+      ],
+      "ariSeconds": 1.997
+    },
+    {
+      "action": "Sitting on the bed",
+      "startsAt": 28.58,
+      "jason": [
+        254.045,
+        256.128
+      ],
+      "ariSeconds": 3.745
+    }
+  ]
+}

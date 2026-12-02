@@ -15,18 +15,20 @@ const ui=setupUI({start:()=>play(),pause:()=>pause(),resume:()=>play(),reset:()=
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
 let renderer,display,ari,kit,sim,cupMesh,floorReflection,state='loading'
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
-let seat,seatAmount=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let seat,seatAmount=0,seatAlignedTime=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
 let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
-const actions=[],updates=[],pHand=new T.Vector3(),reach=new T.Vector3()
+const actions=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
 const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
-let cameraDistance=2.3, cameraFresh=true
+let cameraDistance=2.3, cameraOffset=0, cameraFresh=true
+const shoulderAngles=[.65,-.65,1.17,-1.17,1.75,-1.75,2.35,-2.35,Math.PI]
 const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyC','Escape'])
 const ignoreFurniture=[]
 const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 const clamp=T.MathUtils.clamp
 function angleDiff(a,b){return Math.atan2(Math.sin(b-a),Math.cos(b-a))}
+const constrainCup=(from,to)=>sim.constrainCup(from,to)
 function face(v,dt){const d=angleDiff(bodyYaw,v),step=clamp(d,-dt*5.5,dt*5.5);bodyYaw+=step;turnVelocity=dt?step/dt:0}
 function releaseInputs(){
   keys.clear();ui.touch.x=ui.touch.z=0
@@ -42,18 +44,19 @@ function pause(){
   state='paused';releaseInputs();ui.paused()
 }
 function restart(){
-  if(!ari)return
+  if(!ari||state!=='paused')return
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
-  for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on)}
+  for(const a of actions){a.on=Boolean(a.initial);a.onChange?.(a.on,true)}
   seat=null;gesture=null;task=null;seatAmount=0;standingUp=false
   sipTime=null;sipAmount=0
-  firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraFresh=true
+  firstPerson=false;bodyYaw=Math.PI+.45;yaw=.45;pitch=.21;cameraOffset=0;cameraFresh=true
   ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
+  ari.reset();turnVelocity=0;clock=0;candidate=null
   state='paused';play()
 }
 function cycleView(){
   if(state!=='playing')return
-  firstPerson=!firstPerson;cameraFresh=true
+  firstPerson=!firstPerson;cameraOffset=0;cameraFresh=true
   if(firstPerson){yaw=bodyYaw-Math.PI;pitch=.035}
   else pitch=.21
   ui.toast(firstPerson?'First person':'Third person')
@@ -138,17 +141,20 @@ function releaseAtSurface(a,dt){
   return false
 }
 function nearest(){
-  if(sim.tumbler.held)return cupPlaces.find(canPlaceCup)||dropCup
+  const held=sim.tumbler.held
+  const landing=held&&cupPlaces.find(canPlaceCup)
+  if(landing)return landing
   cupAction.x=sim.tumbler.x;cupAction.z=sim.tumbler.z
   let best=null,score=Infinity
   for(const a of [...actions,cupAction]){
+    if(held&&!a.gripSide&&a.kind!=='seat')continue
     const p=sim.player,dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz)
     if(d>a.radius||!visibleFromPlayer(a))continue
     const front=d>.01?(dx*Math.sin(bodyYaw)+dz*Math.cos(bodyYaw))/d:1
     const cost=d/a.radius+(1-front)*.12
     if(cost<score){score=cost;best=a}
   }
-  return best
+  return best||(held?dropCup:null)
 }
 function clearStance(x,z){
   return !sim.querySolid({x,y:sim.player.y+.17,z},sim.player.radius,1.50)
@@ -188,7 +194,7 @@ function findStance(a){
   return best
 }
 function drink(){
-  if(state==='playing' && sim.tumbler.held && sipTime===null && !task && !gesture)sipTime=0
+  if(state==='playing' && sim.tumbler.held && sipTime===null && !task && !gesture && (!seat||seatAmount===1&&!standingUp))sipTime=0
 }
 function interact(){
   if(state!=='playing' || task || gesture || sipTime!==null)return
@@ -205,9 +211,9 @@ function interact(){
   task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z}}
 }
 function beginContact(a,origin){
-  if(a.kind==='seat'){seat=a;standingUp=false;seatAmount=0;return}
+  if(a.kind==='seat'){seat=a;standingUp=false;seatAmount=0;seatAlignedTime=0;return}
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
-  gesture={a,time:0,applied:false,gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
+  gesture={a,time:0,applied:false,leftHand:Boolean(a.gripSide&&sim.tumbler.held),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
 }
 function move(dt,pad){
   const p=sim.player
@@ -238,7 +244,10 @@ function move(dt,pad){
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
   let y=p.y,xx=p.x,zz=p.z
   if(seat){
-    seatAmount=clamp(seatAmount+dt*(standingUp?-1.65:1.65),0,1)
+    // Finish the pivot and its last footfall before moving weight onto furniture.
+    if(Math.abs(angleDiff(bodyYaw,seat.seat.yaw))<.015)seatAlignedTime+=dt
+    if(standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit)
+      seatAmount=clamp(seatAmount+dt*(standingUp?-1.20:1.35),0,1)
     const t=seatAmount*seatAmount*(3-2*seatAmount)
     xx=T.MathUtils.lerp(p.x,seat.seat.x,t);zz=T.MathUtils.lerp(p.z,seat.seat.z,t)
     if(standingUp&&seatAmount===0){seat=null;standingUp=false}
@@ -251,6 +260,8 @@ function move(dt,pad){
     if(gesture.releasedAt)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.releasedAt,0,.20)
     else if(gesture.a.kind==='place'){
       if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.04,.40)
+    }else if(gesture.a.kind==='cup'){
+      if(gesture.applied)reachAmount*=1-T.MathUtils.smoothstep(t-gesture.latchTime,.09,.48)
     }else if(!gesture.gripSide)reachAmount*=1-T.MathUtils.smoothstep(t,.63,1.03)
   }
   if(sipTime!==null){
@@ -259,19 +270,21 @@ function move(dt,pad){
     if(sipTime>=1.65){sipTime=null;sipAmount=0}
   }
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
-  const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(pHand.distanceTo(reach),.035,.095)) : 0
-  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
-    reach:reachAmount,reachTarget:gesture?reach:undefined,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
+  ari.getHandPosition(actingPalm,gesture?.leftHand)
+  const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(actingPalm.distanceTo(reach),.035,.095)) : 0
+  ari.update(dt,{speed:locked?0:p.speed,seated:seatAmount,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,holding:sim.tumbler.held,
+    reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   ari.getHandPosition(pHand)
+  ari.getHandPosition(actingPalm,gesture?.leftHand)
   if(sim.tumbler.held){
     ari.getCupPose(cupCenter,cupRotation)
     sim.followHand(cupCenter,cupRotation)
   }
-  if(gesture && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || pHand.distanceTo(reach)<.035)){
+  if(gesture && !gesture.applied && gesture.time>=.52 && (!gesture.gripSide || actingPalm.distanceTo(reach)<.035)){
     const a=gesture.a
     let applied=true
     if(a.kind==='cup'){
-      if(!sim.pickup(pHand,.16))ui.toast('Move to the open side of the tumbler')
+      applied=sim.pickup(pHand,.055)
     }else if(a.kind==='place'){applied=releaseAtSurface(a,dt)}
     else{a.on=!a.on;a.onChange?.(a.on)}
     if(applied){gesture.applied=true;gesture.latchTime=gesture.time}
@@ -288,33 +301,64 @@ function move(dt,pad){
   }else if(gesture?.a.kind==='place'){
     if(gesture.applied && gesture.time-gesture.latchTime>=.42)gesture=null
     else if(!gesture.applied && gesture.time>=1.4){gesture=null;ui.toast('Step closer to the clear edge')}
+  }else if(gesture?.a.kind==='cup'){
+    if(gesture.applied && gesture.time-gesture.latchTime>=.5)gesture=null
+    else if(!gesture.applied && gesture.time>=1.30){gesture=null;ui.toast('Move to the open side of the tumbler')}
   }else if(!gesture?.gripSide && gesture?.time>=1.06)gesture=null
   const cup=sim.tumbler
   cupMesh.position.set(cup.x,cup.y,cup.z);cupMesh.quaternion.copy(cup.quaternion)
   ui.room(roomAt(xx,zz).name)
   candidate=!task && !gesture && !seat && sipTime===null ? nearest():null
-  ui.prompt(seat&&!standingUp?'Stand up':candidate?label(candidate):'')
-  ui.drinkPrompt(sim.tumbler.held && !task && !gesture && sipTime===null)
+  ui.prompt(seat&&!standingUp&&sipTime===null?'Stand up':candidate?label(candidate):'')
+  ui.drinkPrompt(sim.tumbler.held && !task && !gesture && sipTime===null && (!seat||seatAmount===1&&!standingUp))
+}
+// Try an offset shoulder angle when a wall or high chair blocks the requested view.
+// The input heading stays fixed so movement remains predictable at a doorway.
+function cameraClearance(heading,flat){
+  cameraEnd.set(Math.sin(heading)*flat,Math.sin(pitch)*2.27+.18,Math.cos(heading)*flat).add(cameraAnchor)
+  const hit=sim.castSegment(cameraAnchor,cameraEnd,.095)
+  return Math.max(.025,cameraEnd.distanceTo(cameraAnchor)*hit-.045)
+}
+function thirdPersonClearance(dt){
+  const flat=2.27*Math.cos(pitch)
+  const preferred=cameraClearance(yaw,flat)
+  if(preferred>=1.16 && Math.abs(cameraOffset)<.001){cameraOffset=0;return preferred}
+  let target=0
+  if(preferred<(Math.abs(cameraOffset)>.07?1.45:1.16)){
+    let best=preferred
+    for(const offset of shoulderAngles){
+      const distance=cameraClearance(yaw+offset,flat)
+      const score=Math.min(1.8,distance)-.16*Math.abs(offset)-.12*Math.abs(angleDiff(cameraOffset,offset))
+      if(score>best){best=score;target=offset}
+    }
+  }
+  cameraOffset+=angleDiff(cameraOffset,target)*(cameraFresh?1:1-Math.exp(-9*dt))
+  let allowed=cameraClearance(yaw+cameraOffset,flat)
+  // A very close wall can obstruct the entire interpolated arc. Move directly
+  // to the verified clear shoulder before the camera can enter the character.
+  if(allowed<.55 && target && cameraClearance(yaw+target,flat)>.95)cameraOffset=target
+  allowed=cameraClearance(yaw+cameraOffset,flat)
+  return allowed
 }
 function positionCamera(dt){
   const pos=ari.root.position, sit=seatAmount
   camera.aspect=display.resize()
-  const anchorY=firstPerson?1.655:1.23
-  cameraAnchor.set(pos.x,pos.y+anchorY-.40*sit,pos.z)
+  const crouch=ari.state.crouch
+  const anchorY=firstPerson?ari.state.eyeHeight:1.23-.20*sit-.46*crouch
+  cameraAnchor.set(pos.x,pos.y+anchorY,pos.z)
   if(firstPerson){
     camera.position.copy(cameraAnchor)
-    cameraAim.set(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).add(cameraAnchor)
+    const lookPitch=pitch+.28*crouch
+    cameraAim.set(-Math.sin(yaw)*Math.cos(lookPitch),-Math.sin(lookPitch),-Math.cos(yaw)*Math.cos(lookPitch)).add(cameraAnchor)
     camera.lookAt(cameraAim);camera.fov=67;camera.layers.set(0)
   }else{
-    const flat=2.27*Math.cos(pitch)
-    cameraEnd.set(Math.sin(yaw)*flat,Math.sin(pitch)*2.27+.18,Math.cos(yaw)*flat).add(cameraAnchor)
-    const safe=sim.castSegment(cameraAnchor,cameraEnd,.095)
-    const allowed=Math.max(.025,cameraEnd.distanceTo(cameraAnchor)*safe-.045)
+    const allowed=thirdPersonClearance(dt)
     cameraDistance=cameraFresh?allowed:Math.min(allowed,damp(cameraDistance,allowed,9,dt))
+    if(allowed>.95 && cameraDistance<.55)cameraDistance=.55
     const nearHead=cameraDistance<.49
     if(nearHead){
       // Crossing a doorway with a wall behind the camera uses Ari's eye line.
-      armAnchor.set(pos.x,pos.y+1.61-.40*sit,pos.z)
+      armAnchor.set(pos.x,pos.y+ari.state.eyeHeight-.045,pos.z)
       camera.position.copy(armAnchor)
       cameraAim.set(-Math.sin(yaw),-.08-Math.sin(pitch)*.45,-Math.cos(yaw)).add(armAnchor)
       camera.layers.set(0);camera.fov=64;camera.lookAt(cameraAim)
@@ -328,10 +372,9 @@ function positionCamera(dt){
 }
 function frame(now){
   requestAnimationFrame(frame)
-  const dt=clamp((now-(last||now))*.001,0,.075);last=now
+  const dt=clamp((now-(last||now))*.001,0,.25);last=now
   const pad=padInput(dt)
   if(state!=='playing')return
-  clock+=dt
   // Sustained slow frames reduce fill rate on high-density and integrated displays.
   slowTime=dt>1/40?slowTime+dt:Math.max(0,slowTime-dt*.65)
   fastTime=dt<1/55?fastTime+dt:0
@@ -339,8 +382,13 @@ function frame(now){
   if(fastTime>12 && pixelScale<Math.min(1.35,window.devicePixelRatio||1)){
     pixelScale=Math.min(1.35,window.devicePixelRatio||1,pixelScale+.1);display.setScale?.(pixelScale);fastTime=0
   }
-  for(const fn of updates)fn(dt,clock)
-  move(dt,pad);positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
+  const steps=Math.max(1,Math.ceil(dt*30-1e-8)),step=dt/steps
+  for(let i=0;i<steps;i++){
+    clock+=step
+    for(const fn of updates)fn(step,clock)
+    move(step,pad)
+  }
+  positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
 }
 async function boot(){
   display=createRenderer(canvas);renderer=display.renderer;kit=createKit(T)
@@ -361,21 +409,33 @@ async function boot(){
   const profile=[[.001,-.058],[.030,-.058],[.031,-.055],[.037,.052],[.038,.056],[.038,.059],[.036,.059],[.035,.054],[.029,-.051],[.001,-.051]]
   const cupGeo=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),44)
   cupMesh=new T.Mesh(cupGeo,kit.m.steel);cupMesh.name='Steel water tumbler';cupMesh.castShadow=cupMesh.receiveShadow=true;scene.add(cupMesh);cupMesh.position.copy(tumblerSpawn)
-  ari=await createAri();scene.add(ari.root);ari.root.traverse(o=>{if(o.isMesh)o.layers.set(1)})
+  ari=await createAri()
+  if(state==='lost')return
+  scene.add(ari.root);ari.root.traverse(o=>{if(o.isMesh)o.layers.set(1)})
   ari.root.position.set(spawn.x,0,spawn.z);ari.root.rotation.y=bodyYaw
   // Both body and room participate in shadows even when viewing through Ari's eyes.
   scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.camera.layers.enable(1)})
   camera.layers.enable(1);positionCamera(0)
   if(renderer.compileAsync)await renderer.compileAsync(scene,camera)
+  if(state==='lost')return
   display.render(scene,camera)
   state='ready';ui.ready();requestAnimationFrame(frame)
   if(new URLSearchParams(location.search).has('qa') || document.documentElement?.hasAttribute('data-qa-runner')){
-    window.apartmentQA={snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),
-      seat:seat?.id,seatAmount,action:candidate?.id,held:sim.tumbler.held,sip:sipAmount,sipping:sipTime!==null,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
+    const joints=new Map(ari.root.getObjectByName('Skin').skeleton.bones.map(b=>[b.name.replace(/^mixamorig:?/,''),b]))
+    const pos=new T.Vector3()
+    const joint=name=>joints.get(name).getWorldPosition(pos).toArray()
+    window.apartmentQA={pose:()=>({
+      time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
+      root:ari.root.position.toArray(),hips:joint('Hips'),neck:joint('Neck'),feet:[joint('RightFoot'),joint('LeftFoot')],
+      leftKnee:joint('LeftLeg'),leftThigh:joint('LeftUpLeg'),palms:[ari.getHandPosition(pos).toArray(),ari.getHandPosition(pos,true).toArray()],
+      cup:[sim.tumbler.x,sim.tumbler.y,sim.tumbler.z]
+    }),snapshot:()=>({state,room:roomAt(sim.player.x,sim.player.z).id,player:{...sim.player},camera:camera.position.toArray(),ariVisible:camera.layers.isEnabled(1),
+      seat:seat?.id,seatAmount,action:candidate?.id,busy:Boolean(task||gesture||standingUp),held:sim.tumbler.held,sip:sipAmount,sipping:sipTime!==null,bones:ari.root.getObjectByName('Skin').skeleton.bones.length,
       renderCalls:renderer.info.render.calls,actions:Object.fromEntries(actions.map(a=>[a.id,a.on])),tumblerHeight:sim.tumbler.y})}
   }
 }
 boot().catch(err=>{
+  if(state==='lost')return
   console.error(err);state='failed'
   ui.fail('The 3D apartment could not start. Open the game in a browser with WebGL enabled. '+(err?.message||''))
 })

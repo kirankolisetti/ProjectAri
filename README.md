@@ -2,6 +2,8 @@
 
 A standalone WebGL game set in a first-floor, one-bedroom apartment in Hyderabad. The sixteen supplied images establish the furnishings, materials and lighting direction. One continuous floor plan connects the hall and dining area, kitchen, bedroom and bathroom.
 
+[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md)
+
 ## Character setup
 
 Ari uses a character model derived from a purchased rig. To run the game from this public checkout, copy the licensed `character/ari.glb` from your original AriApartment project or your private `Aris-Apartment-Source.zip` into this checkout at the same path. The expected Git blob ID is `8e0bc037e1cfbb16ead98a4b794a38ddd8fd7ccc`. If you already have the original standalone HTML, you can play that file directly with its embedded character.
@@ -34,16 +36,13 @@ python3 tools/pack.py
 
 This produces a static `dist/` folder and a standalone `Aris-Apartment.html` one level above the source folder. To work on the original ES modules, serve the project directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`.
 
-The Node checks use Node 22.15 or later.
+The local acceptance suite uses Node 22.15 or later.
 
 ```sh
-node tests/physics.mjs
-node tests/apartment.mjs
-node tests/input.mjs
-node character/verify.cjs
+node tests/run-all.mjs
 ```
 
-The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. GPU appearance and physical controller feel require a browser session.
+The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 21-step apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
 
 ## Asset provenance
 
