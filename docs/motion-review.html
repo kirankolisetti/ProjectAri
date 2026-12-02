@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jason and Ari · Apartment motion review</title>
+<style>
+  :root{color-scheme:dark;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#121a1e;color:#edf1f1}
+  body{max-width:1120px;margin:0 auto;padding:clamp(16px,4vw,44px)}
+  h1{font-size:clamp(1.8rem,5vw,3.1rem);letter-spacing:-.035em;margin:0 0 .5rem}
+  p{line-height:1.55;margin:.4rem 0 1.25rem;color:#c6d2d5}
+  video{display:block;width:100%;height:auto;aspect-ratio:1280/534;background:#172025}
+  nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0 1.5rem}
+  button{font:inherit;color:inherit;background:#263339;border:1px solid #65787e;border-radius:.35rem;padding:.55rem .9rem;cursor:pointer}
+  button:focus-visible,button:hover{border-color:#a3dfc7}a{color:#a3dfc7;text-underline-offset:.16em}
+  footer{display:flex;flex-wrap:wrap;gap:.8rem 1.4rem;border-top:1px solid #3a494f;padding:1rem 0}
+</style>
+<main>
+  <h1>Jason and Ari in the apartment</h1>
+  <p>Jason is on the left and Ari is on the right. Each pair plays at recorded speed, then at half speed.</p>
+  <video controls playsinline preload="auto" aria-label="Four side-by-side gameplay comparisons" src="evidence/ari-jason-motion.mp4"></video>
+  <nav aria-label="Play an action">
+    <button data-at="0">Walk</button><button data-at="10.21">Carry</button>
+    <button data-at="18.42">Bend and reach</button><button data-at="28.58">Sit and rise</button>
+  </nav>
+  <footer>
+    <a href="evidence/ari-jason-postures.jpg">Compare still frames</a>
+    <a href="evidence/sofa-transfer.webm">Ari’s sofa transfer</a>
+    <a href="evidence/live-posture.json">Test measurements</a>
+    <a href="https://www.youtube.com/watch?v=79pcdD3XGl4&amp;t=28s">Zizzy’s safehouse tour</a>
+    <a href="https://www.youtube.com/watch?v=5Z9SMSXWSqM&amp;t=254s">Robbin Rams’s safehouse tour</a>
+  </footer>
+</main>
+<script>
+const video=document.querySelector('video');
+for(const button of document.querySelectorAll('button[data-at]')){
+  button.addEventListener('click',()=>{
+    video.currentTime=Number(button.dataset.at);
+    video.play().catch(()=>video.focus());
+  });
+}
+</script>
+</html>

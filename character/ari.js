@@ -164,7 +164,7 @@ function createMotion(root, skin) {
         amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
     }));
     return { s, side, hand, middle, fingers, sole: soleHeights(named[side+'Foot'],s), toe: named[side+'ToeBase'],
-      plantYaw: 0, turnLift: 0,
+      plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(),
       palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
       leg: chain(named[side+'UpLeg'], named[side+'Leg'], named[side+'Foot']),
       arm: chain(named[side+'Arm'], named[side+'ForeArm'], hand),
@@ -173,7 +173,7 @@ function createMotion(root, skin) {
   });
   const faceParts = [];
   root.traverse(mesh => { if (mesh.morphTargetDictionary) faceParts.push(mesh); });
-  const state = { clock: 0, phase: .005, walk: 0, sitting: 0, reach: 0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
+  const state = { clock: 0, phase: .005, walk: 0, sitting: 0, reach: 0, crouch:0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
   const target = vector(), localTarget = vector(), direction = vector(0,0,1), previous = vector();
   const worldPos = vector(), deltaMove = vector(), inverseQ = quaternion(), q = quaternion(), euler = new THREE.Euler(0,0,0,'YXZ');
   const lipMesh = root.getObjectByName('AriFeatures');
@@ -184,6 +184,8 @@ function createMotion(root, skin) {
   let cupTilt = 0, cupOffset = 0;
   let reachIndex = 0;
   let hasPosition = false;
+  const lastReachTarget=vector();
+  let hasReachTarget=false, feetAnchored=false, neutralHeadHeight;
   const head = named.Head;
   let lastYaw = root.rotation.y, pivotStep = null;
   const yawDifference = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -192,6 +194,9 @@ function createMotion(root, skin) {
   // same patch of tile. Only the stepping foot advances to the new heading.
   function pivotFeet(dt, speed, seated) {
     const yaw = root.rotation.y, delta = yawDifference(lastYaw,yaw);
+    // Preserve both foot headings through the transfer and the first frame
+    // back on the floor. The next real turn or step can move them again.
+    if(feetAnchored){lastYaw=yaw;return;}
     if (!hasPosition || Math.abs(delta) > .65 || worldPos.distanceToSquared(previous) > .09) {
       pivotStep = null;
       for (const foot of limbs) { foot.plantYaw = yaw; foot.turnLift = 0; }
@@ -236,7 +241,7 @@ function createMotion(root, skin) {
     cupTilt = -.70*tip;
     cupOffset = .028*lift;
     state.clock += dt;
-    state.sitting = damp(state.sitting, seated, 7, dt);
+    state.sitting = options.plantForSeat || feetAnchored ? smoothstep(seated,0,1) : damp(state.sitting, seated, 7, dt);
     state.reach = damp(state.reach, reach, 16, dt);
     state.hold = damp(state.hold, options.holding ? 1 : 0, 9, dt);
     state.walk = damp(state.walk, smoothstep(speed, .025, .92) * (1-seated), speed > .05 ? 9 : 12, dt);
@@ -258,30 +263,45 @@ function createMotion(root, skin) {
       }
     }
     pivotFeet(dt,speed,seated);
+    state.readyToSit=!pivotStep && limbs.every(limb=>limb.turnLift<.002 &&
+      Math.abs(yawDifference(limb.plantYaw,root.rotation.y))<.151);
     previous.copy(worldPos); hasPosition = true;
+    const plantForSeat=Boolean(options.plantForSeat);
+    if(plantForSeat && !feetAnchored) {
+      for(const limb of limbs)limb.seatPlant.copy(limb.lastFoot);
+    }
+    feetAnchored=plantForSeat;
     const p = state.phase*tau, moving = state.walk, sit = state.sitting;
     const seatHeight = Number.isFinite(options.seatHeight) ? options.seatHeight : .46;
     const breath = Math.sin(state.clock*1.71);
-    const lowTarget = options.reachTarget?.isVector3
-      ? 1-smoothstep(options.reachTarget.y-worldPos.y,.10,1.22) : 0;
-    const crouch = lowTarget*state.reach*(1-sit);
+    if(options.reachTarget?.isVector3) {
+      lastReachTarget.copy(options.reachTarget);
+      hasReachTarget=true;
+    } else if(state.reach<.001 || reach>0)hasReachTarget=false;
+    const lowTarget=hasReachTarget?1-smoothstep(lastReachTarget.y-worldPos.y,.10,1.22):0;
+    // Even when the player cancels a reach, the planted legs must lift the body.
+    state.crouch=Math.max(lowTarget*state.reach*(1-sit),state.crouch-2.5*dt);
+    const crouch=state.crouch;
+    const seatHinge=plantForSeat?Math.sin(Math.PI*seated):0;
     const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
-    const sway = -Math.cos(p-.1)*moving;
-    const thighHeight = lerp(.977 - .038*smoothstep(speed,1.15,2.32) + .010 * Math.cos(2*p-.5)*moving + breath*.0018, seatHeight + .184, sit) - .581*crouch;
+    const sway = -Math.sin(p-.09)*moving;
+    const thighHeight = lerp(.977 - .038*smoothstep(speed,1.15,2.32) - .013 * Math.cos(2*p-.12)*moving + breath*.0018, seatHeight + .184, sit) - .581*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
-    hipXYZ.set(.021*sway*(1-sit) + .012*turn + shiftToSupport, thighHeight, lerp(.025, -.056, sit) + .013*moving - .125*crouch);
+    const braceShift=(reachIndex===0?1:-1)*.036*crouch;
+    hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
+      lerp(.025,-.040,sit)+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     const hipYaw = .072*Math.sin(p)*moving;
-    rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch, hipYaw, .025*sway+.013*turn,'YXZ')));
-    const bend = .036*moving + sit*.072 + state.reach*.049 + 1.20*crouch;
+    rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge, hipYaw, .025*sway+.013*turn,'YXZ')));
+    const bend = .036*moving + sit*.072 + .43*seatHinge + state.reach*.049 + 1.20*crouch;
     for (const [index,bone] of [named.Spine,named.Spine1,named.Spine2].entries()) {
       const twist = (index-1)*(-.040*Math.sin(p)*moving + .05*turn);
       rotate(bone, q.setFromEuler(euler.set(bend + (index+1)*breath*.0026, twist, -.009*sway,'YXZ')));
     }
     let gazeYaw = Math.sin(state.clock*.63)*.037-.05*lift;
     let gazePitch = .009*breath + .12*Math.sin(Math.PI*lift) - .10*tip;
-    if (options.reachTarget?.isVector3) {
-      localTarget.copy(options.reachTarget).applyMatrix4(parentInverse);
+    if (hasReachTarget) {
+      localTarget.copy(lastReachTarget).applyMatrix4(parentInverse);
       const eye = modelPosition(head,target);
       target.subVectors(localTarget, eye);
       gazeYaw += clamp(Math.atan2(target.x,target.z),-.64,.64)*state.reach;
@@ -330,7 +350,8 @@ function createMotion(root, skin) {
       limb.ankle.applyAxisAngle(up,footYaw);
       limb.ankle.y += limb.turnLift;
       limb.sitAnkle.set(sign*.132, .103, .321 + .018*i);
-      limb.ankle.lerp(limb.sitAnkle, sit);
+      if(feetAnchored)limb.ankle.copy(limb.seatPlant).applyMatrix4(parentInverse);
+      else limb.ankle.lerp(limb.sitAnkle, sit);
       solve(limb.leg, limb.ankle, limb.legPole);
       rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       limb.toe.quaternion.copy(rest.get(limb.toe).local);
@@ -339,8 +360,13 @@ function createMotion(root, skin) {
       limb.wrist.set(sign*(.235+.018*moving), .891 + .034*Math.abs(swing), .102+swing);
       limb.sitWrist.set(sign*.151, seatHeight+.180, .282-.02*i);
       limb.wrist.lerp(limb.sitWrist,sit);
-      limb.wrist.y -= crouch*.48;
-      limb.wrist.z += crouch*.10;
+      if(i!==reachIndex && !(i===0 && options.holding)) {
+        // The free palm balances on its own thigh. Take the target from this
+        // frame's solved knee so the arm follows differences in stance.
+        target.lerpVectors(limb.leg.start,limb.leg.bend,.76);
+        target.x+=sign*.045;target.y+=.089;target.z+=.020;
+        limb.wrist.lerp(target,crouch);
+      }
       const handReach = i===reachIndex ? state.reach : 0;
       const handHold = i===0 ? state.hold : 0;
       if (i===0) {
@@ -356,7 +382,7 @@ function createMotion(root, skin) {
       }
       if (handReach>.001) {
         target.set(sign*.205,lerp(1.06,seatHeight+.40,sit),.495);
-        if (options.reachTarget?.isVector3) {
+        if (hasReachTarget) {
           target.copy(localTarget);
           target.z -= .083;  // The palm extends beyond the wrist pivot.
           target.y += .025;
@@ -405,6 +431,10 @@ function createMotion(root, skin) {
       }
     }
     costume.updateWorldMatrix(true,true);
+    for(const limb of limbs)limb.leg.last.getWorldPosition(limb.lastFoot);
+    const headHeight=modelPosition(head,temp).y;
+    if(neutralHeadHeight===undefined)neutralHeadHeight=headHeight;
+    state.eyeHeight=1.655+headHeight-neutralHeadHeight;
   }
 
   function getHandPosition(result, leftHand=false) {
@@ -420,7 +450,8 @@ function createMotion(root, skin) {
     rotation.setFromAxisAngle(cupAxis,cupTilt);
   }
   function reset() {
-    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,hold:0,blinkTime:2.7,blinkAge:1});
+    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,hold:0,blinkTime:2.7,blinkAge:1});
+    feetAnchored=false;hasReachTarget=false;
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }

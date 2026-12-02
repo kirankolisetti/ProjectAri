@@ -142,13 +142,20 @@ def build():
     test_page = re.sub(r'<title>.*?</title>', '<title>ProjectAri · Browser smoke test</title>', test_page, count=1)
     write_standalone(OFFLINE, offline_html(runtime, index))
     runtime['browser-smoke.mjs'] = ROOT/'tests/browser-smoke.mjs'
+    runtime['posture-tour.mjs'] = ROOT/'tests/posture-tour.mjs'
     write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
     for name, path in runtime.items():
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
-    (DIST/'qa.html').write_text(test_page)
-    print(f'Static site: {DIST} ({len(runtime)+1} files, including qa.html)')
+    for name in ['motion-review.html', 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
+                 'evidence/sofa-transfer.webm', 'evidence/live-posture.json']:
+        destination = DIST / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT/'docs'/name, destination)
+    review_link = '<a href="./motion-review.html" style="color:#b3f7c1">Watch the motion comparison</a>'
+    (DIST/'qa.html').write_text(test_page.replace('</aside>', review_link + '</aside>'))
+    print(f'Static site: {DIST} (including qa.html and motion-review.html)')
 
 if __name__ == '__main__':
     build()

@@ -1,0 +1,169 @@
+// Read the rendered skeleton while the tour drives the ordinary apartment controls.
+const radiansToDegrees = 180 / Math.PI;
+const round = n => Number(n.toFixed(2));
+const mean = values => values.reduce((a,b) => a+b, 0) / values.length;
+const horizontal = (a,b) => Math.hypot(a[0]-b[0],a[2]-b[2]);
+const distance = (a,b) => Math.hypot(...a.map((n,i) => n-b[i]));
+const yawGap = (a,b) => Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b))) * radiansToDegrees;
+
+function trunkPitch(p) {
+  const [x,y,z] = p.neck.map((n,i) => n-p.hips[i]);
+  return Math.atan2(x*Math.sin(p.yaw)+z*Math.cos(p.yaw),y) * radiansToDegrees;
+}
+function thighGap(p) {
+  const thigh=p.leftThigh, knee=p.leftKnee, palm=p.palms[1];
+  const axis=knee.map((n,i)=>n-thigh[i]), offset=palm.map((n,i)=>n-thigh[i]);
+  const fraction=Math.max(0,Math.min(1,axis.reduce((sum,n,i)=>sum+n*offset[i],0)/axis.reduce((sum,n)=>sum+n*n,0)));
+  return distance(palm,thigh.map((n,i)=>n+fraction*axis[i]));
+}
+function seatMeasures(frames, id) {
+  const active=frames.filter(p=>p.seat===id);
+  const first=active.findIndex(p=>p.seatAmount>0), last=active.findIndex(p=>p.seatAmount===1);
+  if(first<0 || last<=first) throw Error('Missing descent or settled frame for '+id);
+  // Include the first unseated frames so releasing the foot locks cannot hide a pop.
+  const transfer=frames.slice(frames.indexOf(active[Math.max(0,first-1)]));
+  const ref=transfer[0], rest=active[last];
+  const drift=Math.max(...transfer.flatMap(p=>p.feet.map((foot,i)=>horizontal(foot,ref.feet[i]))));
+  const transition=transfer.filter(p=>p.seatAmount>.08 && p.seatAmount<.92);
+  const lean=Math.max(...transition.map(trunkPitch))-trunkPitch(ref);
+  return {turnRemainingAtDescentDeg:round(yawGap(active[first].yaw,rest.yaw)), peakFootExcursionCm:round(drift*100),
+    forwardHingeDeg:round(lean), seatedHipHeightCm:round(rest.hips[1]*100)};
+}
+
+// Recording is opt-in. The generated videos contain the game canvas only.
+function startClip(name) {
+  if(new URLSearchParams(location.search).get('record')!=='1') return;
+  const canvas=document.getElementById('view');
+  const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(m=>window.MediaRecorder?.isTypeSupported(m));
+  if(!mime || !canvas.captureStream) return;
+  const stream=canvas.captureStream(30), chunks=[];
+  const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2800000});
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  recorder.onstop=()=>{
+    stream.getTracks().forEach(track=>track.stop());
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));
+    link.download='ari-'+name+'.webm';link.textContent='Save '+name+' clip';link.style.color='#b3f7c1';
+    const box=document.getElementById('qa-panel');box.append(document.createElement('br'),link);
+  };
+  recorder.start();
+  return ()=>recorder.stop();
+}
+
+export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap,record,stage}) {
+  const pose=()=>window.apartmentQA.pose();
+  const failures=[];
+  function assess(name, values, pass) {
+    record(name,values,pass);
+    if(!pass)failures.push(name);
+  }
+  async function observe(label,clip,action) {
+    stage(label);
+    const frames=[], stop=clip && startClip(clip);
+    let active=true;
+    const collect=(async()=>{
+      while(active) {
+        const p=pose();
+        if(!frames.length || frames.at(-1).time!==p.time)frames.push(p);
+        await delay(12);
+      }
+    })();
+    try { await action(); }
+    finally {
+      active=false;
+      await collect;
+      // The encoder can trail the WebGL compositor by several frames on a
+      // loaded GPU. Keep the settled pose visible through its last keyframe.
+      if(stop){await delay(750);stop();}
+    }
+    return frames;
+  }
+  const idle=()=>!snap().busy;
+  await walk(3.30,3.45);
+  const walkFrames=await observe('Walk down the hall and brake','walk',async()=>{
+    await walk(3.30,6.45);await delay(250);
+  });
+  const stride=walkFrames.filter(p=>p.speed>1.14);
+  const band=(lo,hi)=>stride.filter(p=>p.phase%0.5>=lo && p.phase%0.5<hi);
+  const middle=band(.19,.31), contact=stride.filter(p=>p.phase%0.5<.07 || p.phase%0.5>.46);
+  const rise=100*(mean(middle.map(p=>p.hips[1]))-mean(contact.map(p=>p.hips[1])));
+  const shift=100*mean(middle.map(p=>{
+    const rightward=(p.hips[0]-p.root[0])*Math.cos(p.yaw)-(p.hips[2]-p.root[2])*Math.sin(p.yaw);
+    return rightward*(p.phase<.5?-1:1);
+  }));
+  assess('Walk transfers weight over the supporting foot and brakes',{midstanceRiseCm:round(rise),shiftTowardSupportCm:round(shift),midstanceSamples:middle.length,contactSamples:contact.length},
+    middle.length>=4 && contact.length>=4 && rise>.8 && shift>.8 && pose().speed<.1);
+
+  await walk(1.66,6.44);await interactWith('tumbler');await until(()=>snap().held&&idle(),4500,'Dining pickup failed');
+  await walk(2.95,6.41);
+  const carryFrames=await observe('Carry the tumbler through the kitchen doorway','carry',async()=>{
+    await walk(3.65,6.44);await walk(3.65,7.52);await delay(240);
+  });
+  const carryGap=Math.max(...carryFrames.map(p=>distance(p.palms[0],p.cup)))*100;
+  assess('Carry through a doorway with the right hand', {peakPalmToCupCenterCm:round(carryGap)},
+    carryFrames.every(p=>p.held) && carryGap<6.5 && snap().room==='kitchen');
+  await walk(2.32,7.80);
+  await interactWith('release');await until(()=>!snap().held&&snap().tumblerHeight<.08,3000,'Cup did not fall');await delay(550);
+  const ready=pose(), floor=ready.cup;
+  const cancelled=await observe('Interrupt a floor reach with a movement key',null,async()=>{
+    await interactWith('tumbler');
+    await until(()=>ready.hips[1]-pose().hips[1]>.13&&!snap().held,3500,'Could not interrupt the bend before pickup');
+    key('KeyD',true);
+    try { await delay(80); } finally { key('KeyD',false); }
+    await delay(650);
+  });
+  let peakVelocity=0;
+  for(let i=1;i<cancelled.length;i++){
+    const before=cancelled[i-1],after=cancelled[i];
+    peakVelocity=Math.max(peakVelocity,(after.hips[1]-before.hips[1])/(after.time-before.time));
+  }
+  assess('A cancelled floor reach recovers continuously',{peakUpwardPelvisMps:round(peakVelocity),cupStillOnFloor:!snap().held},peakVelocity<2.4&&!snap().held);
+
+  const bending=await observe('Bend, grasp the floor tumbler and recover','bend',async()=>{
+    await interactWith('tumbler');
+    await until(()=>snap().held&&idle(),5000,'Floor grasp did not complete');await delay(550);
+  });
+  const latchIndex=bending.findIndex(p=>p.held);
+  if(latchIndex<0)throw Error('Missing floor pickup frame');
+  const contactFrame=bending[latchIndex];
+  const palmGap=distance(contactFrame.palms[0],floor)*100;
+  const braceGap=thighGap(contactFrame)*100, lowering=100*(ready.hips[1]-Math.min(...bending.map(p=>p.hips[1])));
+  assess('Floor pickup lowers the hips, braces the free hand and reaches the cup',
+    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),freePalmToThighAxisCm:round(braceGap)},
+    lowering>38 && palmGap<6 && braceGap<10);
+
+  async function seat(id) {
+    const frames=await observe('Sit, settle and stand at the '+id,id,async()=>{
+      await interactWith(id);
+      await until(()=>snap().seat===id && snap().seatAmount===1,4500,'Did not reach '+id);
+      await delay(460);
+      tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
+      await delay(360);
+    });
+    const m=seatMeasures(frames,id);
+    assess('Align and keep both feet planted on the '+id+' transfer',m,
+      m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.forwardHingeDeg>10 && snap().held);
+  }
+  await walk(3.65,7.70);await walk(3.65,6.44);await walk(3.50,3.52);await walk(1.45,3.53);await walk(1.36,3.21);await seat('sofa');
+  await interactWith('sofa');
+  await until(()=>snap().seat==='sofa' && snap().seatAmount>.21 && snap().seatAmount<.8,5000,'Did not enter the sofa transfer');
+  const atReverse=pose();tap('KeyE');
+  await until(()=>!snap().seat && idle(),4000,'Could not reverse the sit');
+  const recovered=pose();
+  assess('Reverse a partial sit and retain the held cup',{reversedAt:round(atReverse.seatAmount),riseCm:round(100*(recovered.hips[1]-atReverse.hips[1]))},
+    recovered.held && recovered.hips[1]>atReverse.hips[1]+.02);
+  await walk(1.46,3.53);await walk(3.50,3.52);await walk(4.42,3.35);await walk(5.80,3.35);await walk(5.90,1.92);await seat('bed');
+  await interactWith('bed');await until(()=>snap().seatAmount===1,5000,'Could not sit for the eye-height check');
+  tap('KeyC');await delay(120);
+  const eyeAtRest=snap().camera[1], neckAtRest=pose().neck[1];
+  tap('KeyE');await until(()=>!snap().seat && idle(),4000,'Could not stand in first person');await delay(250);
+  const eyeRise=snap().camera[1]-eyeAtRest, neckRise=pose().neck[1]-neckAtRest;
+  assess('First-person eye height follows the body on standing',{eyeRiseCm:round(100*eyeRise),neckRiseCm:round(100*neckRise)},
+    eyeRise>.18 && Math.abs(eyeRise-neckRise)<.035);
+  tap('KeyC');
+  if(failures.length) {
+    const error=Error(failures.join(' / '));
+    error.reported=true;
+    throw error;
+  }
+}

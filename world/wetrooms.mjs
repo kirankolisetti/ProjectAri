@@ -420,6 +420,9 @@ function buildKitchen(a,ctx){
   for(const y of [1.64,2.307])
     cabinetRun(group(south,'Window-side cupboard',1.89),.94,a,{upper:true,y,depth:.33});
   wallRack(south,-.88,1.50,a);
+  // The wall is behind the projecting rack. Keep the shoulder camera on the
+  // room side of the steel rails when Ari bends to the kitchen floor.
+  solid('kitchen-vessel-rack',3.38,1.895,9.78,.705,.80,.27);
   spiceRack(south,-.93,.23,a);
   steelTin(east,.65,.905,.245,.065,.129,a);
   steelTin(east,.82,.905,.245,.060,.143,a);

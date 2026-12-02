@@ -10,6 +10,8 @@ Choose **Run full apartment tour** or open `qa.html?scenario=apartment` to run 2
 
 The on-page **Test result** contains JSON. Automation can read the same data from `#qa-result` or `window.projectAriSmoke`. Wait for `document.documentElement.dataset.qaStatus` to become `passed`, `failed` or `blocked`. A blocked result needs attention and counts as an unsuccessful run. The report includes the step and reason.
 
+Choose **Test walking, bending and sitting** or open `qa.html?scenario=posture` for 12 checks on Ari’s rig. The route measures walking weight transfer, floor pickup and cancellation, carrying through a doorway, both seat transfers, reversing a partial sit and first-person eye height. Append `&record=1` in a browser with WebM recording to save a separate game-canvas clip for each movement. The hosted test page links to the side-by-side player at `motion-review.html`. [Comparison and results](motion-review.md)
+
 An existing Playwright test can use the following with a browser context already signed in to the private Site. Supply the deployed origin through `PROJECTARI_BASE_URL`.
 
 ```js

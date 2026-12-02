@@ -32,6 +32,10 @@ const ctx = {
 buildApartment(ctx);
 buildLiving(ctx);
 buildWetrooms(ctx);
+// Looking back from a floor pickup, the projecting dish rack is closer to
+// the player camera than the kitchen wall behind it.
+const rackRay=simulation.castSegment({x:3.38,y:1.8,z:9.15},{x:3.38,y:1.8,z:10.05},.095);
+assert.ok(rackRay>.35 && rackRay<.55,'Shoulder camera crossed the kitchen dish rack');
 simulation.spawnTumbler(tumblerSpawn);
 const visited = new Set(), reached = new Set();
 const p = simulation.player;

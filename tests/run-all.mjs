@@ -16,6 +16,7 @@ run('character/verify.cjs');
 for(const hz of ['30','60','120']) {
   run('tests/input.mjs',[],{DOOR_TEST_HZ:hz});
   run('tests/tour.mjs',['apartment',hz]);
+  run('tests/tour.mjs',['posture',hz]);
 }
 for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){
   run('tests/tour.mjs',[scenario]);

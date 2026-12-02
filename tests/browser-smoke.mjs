@@ -1,3 +1,4 @@
+import { runPostureTour } from './posture-tour.mjs';
 // This runner uses the same game, WebGL context and controls as the play page.
 runSmokeTest();
 
@@ -6,7 +7,7 @@ async function runSmokeTest() {
   const details = document.getElementById('qa-result');
   const started = performance.now();
   const scenario = new URLSearchParams(location.search).get('scenario');
-  const suite = scenario === 'apartment' ? 'apartment-tour-v1' : scenario === 'tumbler' ? 'apartment-tumbler-v1' : 'apartment-smoke-v1';
+  const suite = {apartment:'apartment-tour-v1',tumbler:'apartment-tumbler-v1',posture:'apartment-posture-v1'}[scenario] || 'apartment-smoke-v1';
   const result = {suite, status: 'running', checks: []};
   window.projectAriSmoke = result;
   let stage = 'Load the apartment';
@@ -21,10 +22,11 @@ async function runSmokeTest() {
     status.textContent = result.status === 'running' ? stage : result.status.toUpperCase() + ' · ' + (result.message || result.checks.length + ' checks');
     details.textContent = JSON.stringify(result, null, 2);
   }
-  function passed(name, measured) {
-    result.checks.push({name, status: 'passed', ...measured});
+  function record(name, measured, pass=true) {
+    result.checks.push({name, status: pass?'passed':'failed', ...measured});
     update();
   }
+  const passed=record;
   function expect(value, message) {
     if (!value) throw new Error(message);
   }
@@ -81,6 +83,10 @@ async function runSmokeTest() {
     }
     const carrying = () => snap().held && !document.getElementById('drink').hidden;
     const metres = value => Number(value.toFixed(3));
+    if(scenario==='posture') {
+      await runPostureTour({walk,interactWith,tap,key,until,delay,snap,record,stage:name=>{stage=name;update();}});
+      return;
+    }
 
     stage = 'Walk to the dining table and pick up the tumbler'; update();
     await walk(3.15, 5.65); await walk(3.16, 6.43); await walk(1.66, 6.44);
@@ -208,13 +214,13 @@ async function runSmokeTest() {
     escape();
     expect(snap().state === 'playing', 'Escape did not resume gameplay.');
     passed('Escape resumes gameplay');
-    if (scenario==='tumbler'||scenario==='apartment') await apartmentRoute(start, moved.player);
+    if (['tumbler','apartment','posture'].includes(scenario)) await apartmentRoute(start, moved.player);
     result.status = 'passed';
   } catch (error) {
     result.message = String(error?.message || error);
     const unsupported = /(?:error creating|cannot create|failed to create|unable to create).*WebGL|WebGL.*(?:not supported|is unavailable)|graphics context was interrupted|browser suspended gameplay/i;
     result.status = unsupported.test(result.message) ? 'blocked' : 'failed';
-    result.checks.push({name: stage, status: result.status, message: result.message});
+    if(!error.reported)result.checks.push({name: stage, status: result.status, message: result.message});
   } finally {
     window.removeEventListener('error', onError, true);
     if (snap()?.state === 'playing') escape();

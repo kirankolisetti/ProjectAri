@@ -2,6 +2,8 @@
 
 A standalone WebGL game set in a first-floor, one-bedroom apartment in Hyderabad. The sixteen supplied images establish the furnishings, materials and lighting direction. One continuous floor plan connects the hall and dining area, kitchen, bedroom and bathroom.
 
+[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md)
+
 ## Character setup
 
 Ari uses a character model derived from a purchased rig. To run the game from this public checkout, copy the licensed `character/ari.glb` from your original AriApartment project or your private `Aris-Apartment-Source.zip` into this checkout at the same path. The expected Git blob ID is `8e0bc037e1cfbb16ead98a4b794a38ddd8fd7ccc`. If you already have the original standalone HTML, you can play that file directly with its embedded character.
