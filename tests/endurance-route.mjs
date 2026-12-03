@@ -24,6 +24,7 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
   function* walk(...waypoints) {
     for(const [x,z] of waypoints) {
       const start=now();
+      const origin=snap().player,legX=x-origin.x,legZ=z-origin.z,length=Math.hypot(legX,legZ);
       try {
         while(true) {
           const p=snap().player,dx=x-p.x,dz=z-p.z;
@@ -34,10 +35,17 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
           }
           if(Math.hypot(dx,dz)<.084 && p.speed<.14)break;
           if(now()-start>9)throw Error('Path to '+x+','+z+' blocked at '+p.x.toFixed(3)+','+p.z.toFixed(3));
-          const sx=dx-Math.sign(p.vx)*p.vx*p.vx/17, sz=dz-Math.sign(p.vz)*p.vz*p.vz/17;
+          // Steer towards a short look-ahead on this leg. Driving both keys at
+          // full strength for a tiny sideways component can cut across props.
+          const along=length ? ((p.x-origin.x)*legX+(p.z-origin.z)*legZ)/length : 0;
+          const fraction=length ? Math.min(1,(Math.max(0,along)+.40)/length) : 1;
+          const sx=origin.x+fraction*legX-p.x-Math.sign(p.vx)*p.vx*p.vx/17;
+          const sz=origin.z+fraction*legZ-p.z-Math.sign(p.vz)*p.vz*p.vz/17;
           const forward=-sx*Math.sin(heading)-sz*Math.cos(heading);
           const right=sx*Math.cos(heading)-sz*Math.sin(heading);
-          for(const [key,on] of [['KeyW',forward>.033],['KeyS',forward<-.033],['KeyD',right>.033],['KeyA',right<-.033]]) io.key(key,on);
+          const forwardThreshold=Math.max(.033,Math.abs(right)*Math.tan(Math.PI/8));
+          const sideThreshold=Math.max(.033,Math.abs(forward)*Math.tan(Math.PI/8));
+          for(const [key,on] of [['KeyW',forward>forwardThreshold],['KeyS',forward<-forwardThreshold],['KeyD',right>sideThreshold],['KeyA',right<-sideThreshold]]) io.key(key,on);
           yield;
         }
       } finally { for(const key of ['KeyW','KeyS','KeyD','KeyA'])io.key(key,false); }
@@ -202,16 +210,18 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
     // First person inherits the body yaw. Restore the original orbit through
     // the game's arrow control and measure elapsed simulation time, including
     // any clamped frame, to keep subsequent input in that same coordinate frame.
-    const prior=heading,delta=Math.atan2(Math.sin(desired-prior),Math.cos(desired-prior));
-    if(Math.abs(delta)>.016){
-      const code=delta>0?'ArrowLeft':'ArrowRight',began=qa.pose().time;
-      io.key(code,true);
-      try{
-        while((qa.pose().time-began)*1.88<Math.max(0,Math.abs(delta)-.012))yield;
-      }finally{io.key(code,false);}
-      heading=prior+Math.sign(delta)*(qa.pose().time-began)*1.88;
-    }
-    return Math.atan2(Math.sin(heading-desired),Math.cos(heading-desired));
+    const error=()=>Math.atan2(Math.sin(desired-heading),Math.cos(desired-heading));
+    const deadline=now()+6;
+    try{
+      while(Math.abs(error())>.04){
+        require(now()<deadline,'Camera could not align for the next route');
+        const direction=Math.sign(error()),began=qa.pose().time;
+        io.key('ArrowLeft',direction>0);io.key('ArrowRight',direction<0);
+        yield;
+        heading+=direction*(qa.pose().time-began)*1.88;
+      }
+    }finally{io.key('ArrowLeft',false);io.key('ArrowRight',false);}
+    return -error();
   }
   function* loadedBed() {
     yield* walk([2.68,4.43],dining);yield* pickup('tumbler');
@@ -231,9 +241,10 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
       case:[hall,bedDoor,[5.84,3.35],[6.65,4.02],[8.45,4.02],[8.52,3.28],[8.37,2.56],[8.65,1.72]],
       bucket:[[4.42,5.55],[5.80,5.55],[7.78,5.58],[8.81,5.65]],
       bottle:[[3.66,6.44],[3.66,7.33],[3.97,7.35]]};
-    // Use cardinal controls to take the two-handed, collidable carton straight
-    // through the narrow opening in both directions.
-    if(id==='box')yield* alignCamera(0);
+    // The case route skirts the carton on the bedroom floor. Align the controls
+    // with the room so a diagonal key chord cannot cut into the stationary box.
+    // The same alignment keeps the carried carton square to the narrow doorway.
+    if(id==='box'||id==='case')yield* alignCamera(0);
     const route=routes[id];yield* walk(...route);
     if(id==='book'&&home[1]<.3)yield* approachLoose('book');
     try{yield* pickup(id);}
@@ -244,8 +255,11 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
     if(id==='book'||id==='bottle')yield* use(id);
     yield* walk(...[...route].reverse(),[3.24,4.05],dining);
     yield* release(id,true);yield* pickup(id);
-    yield* walk([2.75,4.43],...route);
-    yield* release(id,false);yield* walk(...[...route].reverse().slice(1),opening);
+    // Return the bucket to the far end of the tray. Dropping it directly on
+    // the approach can leave the settled bucket between Ari and the mixer.
+    const dropRoute=id==='bucket' ? [...route.slice(0,-1),[8.22,5.78],[8.22,6.35]] : route;
+    yield* walk([2.75,4.43],...dropRoute);
+    yield* release(id,false);yield* walk(...[...dropRoute].reverse().slice(1),opening);
   }
   const start=now();
   if(heroOnly){yield* hero(false);return;}

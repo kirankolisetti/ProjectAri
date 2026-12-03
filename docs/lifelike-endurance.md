@@ -10,10 +10,27 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Regression suites | Pass | Source suites including 30/60/120 Hz and seeded frame variation. Four packaged tours on native ANGLE/SwiftShader passed 26 apartment, 20 posture, 43 handling and 9 tumbler checks. |
 | Simulated endurance | Pass | Five simulated minutes of warm-up followed by 3,600 simulated seconds, one continuous instance, seed 108, six checkpoints and zero failed scored actions. At each native checkpoint there were 146 physics bodies, seven household props, 242 geometries, 46 textures and 57 programs. The final native run took 267.6 seconds of host time and issued 1,766 sampled game draws. The follow camera returned to its initial heading within 0.90° at every checkpoint. |
 | Desktop Chrome access | Pass | The Mac launcher served the verified standalone QA file on loopback. Visible, focused Chrome 158 used ANGLE Metal on an Apple M1 Max. Ari rendered with 52 bones, walked 0.294 m, paused and resumed. |
-| Foreground Chrome reliability, memory and pacing | Pending | The short access test recorded zero scored endurance minutes. The matched 10-minute baseline and 60-minute candidate are available from the launcher. Desktop P95, P99, late-frame fraction and heap trend await those runs. |
+| Foreground Chrome endurance | Incomplete | The baseline completed 600.02 scored seconds. The candidate completed 1,073.7 of 3,600 scored seconds and one checkpoint before the bedroom approach failed. The table below records actual Chrome callback intervals. The repaired route needs a fresh timed run. |
 | Export parity | Pass in glTF replay | The five existing clips and the recorded gameplay sequence cover 1,410 samples of all 52 joints and six facial weights. Maximum world-space replay errors were 0.035 mm and 0.0051°. |
 | Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
 | Blender playback | Pass | Desktop Blender 4.0.1 evaluated all six imported actions. The corrected review selected the face mesh `Skin.001` and compared all 52 joint positions and six facial weights on each of the 817 frames of the 27.2 s tumbler sequence. Maximum errors were 0.04211 mm in joint position and 0.00007876 in facial weight, within the respective 0.1 mm and 0.0001 limits. |
+
+## Foreground Chrome measurements
+
+Chrome 158 on the Apple M1 Max used ANGLE Metal, WebGL 2 and a 1440 × 720 CSS-pixel game viewport at device pixel ratio 2. Both measurements below cover the first ten-minute block after five minutes of warm-up. A late callback exceeded 25 ms.
+
+| First scored block | Callbacks | Median | P95 | P99 | Longest | Late |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Historical baseline | 35,467 | 16.7 ms | 17.7 ms | 17.8 ms | 249.9 ms | 0.62% |
+| Candidate with the original route | 35,223 | 16.7 ms | 18.3 ms | 32.5 ms | 347.9 ms | 1.16% |
+
+The historical baseline failed the ladle set-down, dropped-remote pickup and paperback pickup during scoring. The candidate completed its opening block without an action failure. Those different outcomes prevent a matched performance verdict. The partial run also has no closing block for a sixty-minute pacing or memory comparison.
+
+In the second block the candidate finished the seated bed transfer and placed the tumbler in the kitchen. On the bedroom case approach, Ari stalled at (7.273, 3.687) beside the parked carton while aiming for (8.45, 4.02). The eight-direction keyboard driver now steers along short sections of each leg and aligns with the room for the case approach. It corrects camera turns after long frames. The bucket returns to the far end of the shower tray so its settled collision volume clears the next approach to the mixer. These changes preserve the packaged game and its collision geometry.
+
+The repaired driver completed 3,600 simulated scored seconds at each of 30 Hz, 60 Hz and a seeded variable cadence with occasional 200 ms frames. Each run completed six checkpoints, both case pickups and all twelve shower-control operations with zero failed or missing scored actions.
+
+Two earlier attempts ended during warm-up. Chrome reported a viewport change at 52.4 s on the baseline and a hidden document at 83.1 s on the candidate. Each recorded zero scored seconds.
 
 ## What changed in the player
 
@@ -48,7 +65,7 @@ python3 tools/desktop_validation.py /absolute/path/to/private/evidence
 
 The launcher checks the SHA-256 of the player, the QA and endurance pages, the six-motion GLB and the recorded poses. It serves the packaged pages on the Mac's loopback address, opens Chrome, and runs the installed Blender in the background. Chrome tests the game through its ordinary controls. The terminal prints the URL and a fresh result directory with `chrome.json`, `blender-status.json`, and the Blender log and measurements. Leave that terminal open to use the player or the endurance pages. Control-C stops the server.
 
-Use **Run matched foreground endurance** on the launcher to run both builds in sequence. It fixes the game viewport at up to 1440 × 720 CSS pixels, keeps the game visible, and saves each completed or interrupted record in this Chrome profile. **Saved foreground records** lets you download the JSON again. The candidate still runs if the baseline reports a gameplay failure. For a candidate-only retry, open `/?run=foreground&build=candidate` on the same launcher.
+Add `--foreground` to the launcher command to open the paired test directly. It writes minute progress and both final JSON records in the Terminal result directory. You can also select **Run matched foreground endurance** on the desktop validation page. It fixes the game viewport at up to 1440 × 720 CSS pixels, keeps the game visible, and saves each completed or interrupted record in this Chrome profile. **Saved foreground records** lets you download the JSON again. The candidate still runs if the baseline reports a gameplay failure. For a candidate-only retry, open `/?run=foreground&build=candidate` on the same launcher.
 
 Use `--blender-only` to repeat the motion review independently, `--blender /path/to/Blender` for another installed executable, or `--check` to verify the input files.
 

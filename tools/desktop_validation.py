@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -124,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         route = urlsplit(self.path).path
         if route == '/':
             body = (HERE/'desktop-access.html').read_bytes().replace(b'__CHECK_TOKEN__', self.token.encode())
+            body = body.replace(b'<!-- foreground recorder -->', b'<meta name="foreground-recorder" content="enabled">')
             self.headers_for('text/html; charset=utf-8', len(body))
             self.wfile.write(body)
         elif route in PAGES:
@@ -143,25 +145,40 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self):
-        if (not self.correct_host() or self.path != '/chrome-result' or
+        if (not self.correct_host() or self.path not in ('/chrome-result', '/foreground-progress', '/foreground-result') or
             self.headers.get('Origin') != self.origin or self.headers.get('X-Ari-Check') != self.token):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 40000:
+            limit = 8_000_000 if self.path == '/foreground-result' else 40000
+            if not 0 < size <= limit:
                 raise ValueError('Unexpected result size')
             report = json.loads(self.rfile.read(size))
             if not isinstance(report, dict):
                 raise ValueError('Expected a Chrome report')
-            ok = bool(passed_chrome(report))
-            report.update(status='passed' if ok else 'failed', candidate=self.source['candidate'],
-                          testedHTML=self.source['rawFiles'][PAGES['/qa']]['sha256'])
-            save_json(self.results/'chrome.json', report)
+            if self.path == '/chrome-result':
+                ok = bool(passed_chrome(report))
+                report.update(status='passed' if ok else 'failed', candidate=self.source['candidate'],
+                              testedHTML=self.source['rawFiles'][PAGES['/qa']]['sha256'])
+                path = self.results/'chrome.json'
+            else:
+                mode = report['mode']
+                if mode not in ('endurance', 'endurance-baseline'):
+                    raise ValueError('Unknown foreground workload')
+                start = datetime.fromisoformat(report['startedAt'].replace('Z','+00:00'))
+                kind = 'result' if self.path == '/foreground-result' else 'progress'
+                if kind == 'progress' and report.get('status') != 'running':
+                    raise ValueError('Expected a running foreground timer')
+                if kind == 'result' and (report['status'] not in ('passed','failed') or
+                        not isinstance(report['checkpoints'], list) or not isinstance(report['events'], list)):
+                    raise ValueError('Incomplete foreground record')
+                path = self.results / f"{mode}-{start.strftime('%Y%m%dT%H%M%S%f')}-{kind}.json"
+            save_json(path, report)
         except (TypeError, ValueError, KeyError, AttributeError) as e:
             self.send_error(HTTPStatus.BAD_REQUEST, str(e))
             return
-        print(f"Chrome {report['status']}. {self.results/'chrome.json'}", flush=True)
+        print(f"Chrome {report['status']}. {path}", flush=True)
         reply = json.dumps({'status':report['status']}).encode()
         self.headers_for('application/json', len(reply))
         self.wfile.write(reply)
@@ -175,6 +192,7 @@ def main():
     parser.add_argument('--port', type=int, default=48732)
     parser.add_argument('--check', action='store_true', help='Verify all input hashes and exit')
     parser.add_argument('--blender-only', action='store_true', help='Run the Blender review without starting another server')
+    parser.add_argument('--foreground', action='store_true', help='Open both timed Chrome runs and save their progress and results')
     parser.add_argument('--no-open', action='store_true', help='Print the URL without opening Chrome')
     args = parser.parse_args()
     root = args.evidence.resolve()
@@ -196,10 +214,14 @@ def main():
             raise
         server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
     url = f'http://127.0.0.1:{server.server_port}/'
+    if args.foreground:
+        url += '?run=foreground'
     save_json(results/'session.json', {'url':url,'candidate':source['candidate'],'results':str(results)})
     print(f'Desktop check {url}\nResults {results}\nKeep this Terminal window open. Control-C stops the server.', flush=True)
-    worker = threading.Thread(target=run_blender, args=(args.blender.resolve(),root,results,source))
-    worker.start()
+    worker = None
+    if not args.foreground:
+        worker = threading.Thread(target=run_blender, args=(args.blender.resolve(),root,results,source))
+        worker.start()
     with server:
         if not args.no_open:
             launch = subprocess.run(['/usr/bin/open','-a','Google Chrome',url],check=False)
@@ -209,7 +231,8 @@ def main():
             server.serve_forever()
         except KeyboardInterrupt:
             pass
-    worker.join()
+    if worker:
+        worker.join()
 
 
 if __name__ == '__main__':

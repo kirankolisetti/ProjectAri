@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- foreground recorder -->
 <title>Ari · Desktop validation</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f5f3ec;color:#223532;font:16px/1.45 system-ui,sans-serif}
 main{max-width:1300px;margin:auto;padding:1rem 1.5rem}h1{font-size:1.6rem;margin:.2rem 0 .5rem}p{margin:.3rem 0}
@@ -84,29 +85,42 @@ async function foregroundPair() {
     const summary = document.createElement('summary');
     summary.textContent = record.mode + ' · ' + record.startedAt + ' · ' + record.status + ' · ' + record.scoredWallSeconds.toFixed(1) + ' scored seconds';
     const content = document.createElement('pre');
-    details.addEventListener('toggle',() => { content.textContent = details.open ? JSON.stringify(record) : ''; });
-    const download = document.createElement('button');
-    download.type = 'button';
+    const download = document.createElement('a');
+    download.download = 'ProjectAri-' + record.mode + '-' + record.endedAt.replace(/[:.]/g,'-') + '.json';
     download.textContent = 'Download ' + (record.mode === 'endurance-baseline' ? 'baseline' : 'candidate') + ' JSON';
-    download.addEventListener('click',() => {
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}));
-      link.href = url;
-      link.download = 'ProjectAri-' + record.mode + '-' + record.endedAt.replace(/[:.]/g,'-') + '.json';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url),60000);
+    details.addEventListener('toggle',() => {
+      if (details.open) {
+        content.textContent = JSON.stringify(record);
+        download.href = URL.createObjectURL(new Blob([content.textContent],{type:'application/json'}));
+      } else {
+        URL.revokeObjectURL(download.href);
+        download.removeAttribute('href');
+        content.textContent = '';
+      }
     });
     details.append(summary,download,content);
     archive.append(details);
   }
   async function save(record) {
-    await new Promise((resolve,reject) => {
+    showRecord(record);
+    const localCopy = new Promise((resolve,reject) => {
       const tx = db.transaction('records','readwrite');
       tx.objectStore('records').put(record);
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
     });
-    showRecord(record);
+    const copies = [localCopy];
+    if (document.querySelector('meta[name="foreground-recorder"]')) copies.push(sendToLauncher('/foreground-result',record));
+    if ((await Promise.allSettled(copies)).every(copy => copy.status === 'rejected')) {
+      throw Error('Click Download JSON to keep this record before leaving the page.');
+    }
+  }
+  async function sendToLauncher(path,record) {
+    if (!document.querySelector('meta[name="foreground-recorder"]')) return;
+    const response = await fetch(path,{method:'POST',headers:{
+      'Content-Type':'application/json','X-Ari-Check':'__CHECK_TOKEN__'
+    },body:JSON.stringify(record)});
+    if (!response.ok) throw Error('The launcher could not save ' + path + ' (' + response.status + ').');
   }
   if (new URLSearchParams(location.search).has('records')) {
     view.remove(); header.textContent = 'Saved foreground run records';
@@ -141,7 +155,15 @@ async function foregroundPair() {
       checkSize();
       const minute = clock.textContent.replace(/ \d+s$/, '');
       const title = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + minute;
-      if (document.title !== title) document.title = title;
+      if (document.title !== title) {
+        document.title = title;
+        if (record.startedAt && record.status === 'running') {
+          const latestMinute = record.minutes.at(-1);
+          sendToLauncher('/foreground-progress',{mode:record.mode,startedAt:record.startedAt,
+            status:record.status,clock:minute,scored:latestMinute?.scored,elapsedSeconds:latestMinute?.t,
+            checkpoints:record.checkpoints.length}).catch(error => { header.textContent = error.message; });
+        }
+      }
     }
     window.removeEventListener('resize',checkSize);
     if (clipped) {
