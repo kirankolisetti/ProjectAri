@@ -1,0 +1,521 @@
+{
+  "candidateRevision": "ec31ac105468bfba69da6c408528c1e59494ed6a",
+  "workloadSha256": "f17f9cd4ebfbcba009195fb3dbc33598233b7a31d04287fef2224e443c06f2a8",
+  "testedHtmlSha256": "d8f3f84601f6c571611e2d2442fcfa59b2a5de8d921037673121f63ada98bb02",
+  "runManifestSha256": "a1c45c8d15efdd9323b00b9ec2c74254343b338d42bb2cfb9850ccec0156949b",
+  "candidate": {
+    "downloadSha256": "4bdfe658bd54e706b9e131028ba009903503c8f7bd7e3d542ccfbe38b84bcf6b",
+    "mode": "endurance",
+    "status": "failed",
+    "seed": 108,
+    "startedAt": "2026-12-03T18:19:04.545Z",
+    "endedAt": "2026-12-03T18:55:49.152Z",
+    "scoreStart": 300.01590000000004,
+    "scoredWallSeconds": 1904.5896999999998,
+    "wallSeconds": 2204.6056,
+    "presentation": {
+      "width": 1440,
+      "height": 720,
+      "devicePixelRatio": 1,
+      "canvas": [
+        1440,
+        720
+      ],
+      "screen": [
+        1600,
+        900
+      ],
+      "platform": "MacIntel",
+      "webgl2": true,
+      "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
+    },
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "targetIntervalMs": 16.666666666666668,
+    "warmupPacing": {
+      "samples": 17985,
+      "p50": 16.700000762939453,
+      "p95": 16.799999237060547,
+      "p99": 17.600000381469727,
+      "worst": 33.400001525878906,
+      "lateFraction": 5.560189046427579e-05
+    },
+    "method": "RAF callback intervals in milliseconds; late > 1.5 × warm-up median period",
+    "missing": [
+      [
+        4,
+        "interruption recovery"
+      ],
+      [
+        4,
+        "use ladle"
+      ],
+      [
+        4,
+        "use remote"
+      ],
+      [
+        4,
+        "bed transfer"
+      ],
+      [
+        4,
+        "loaded doorway"
+      ],
+      [
+        4,
+        "quiet checkpoint"
+      ],
+      [
+        5,
+        "hero clockwise"
+      ],
+      [
+        5,
+        "hero counterclockwise"
+      ],
+      [
+        5,
+        "interruption recovery"
+      ],
+      [
+        5,
+        "use ladle"
+      ],
+      [
+        5,
+        "use remote"
+      ],
+      [
+        5,
+        "bed transfer"
+      ],
+      [
+        5,
+        "loaded doorway"
+      ],
+      [
+        5,
+        "quiet checkpoint"
+      ],
+      [
+        6,
+        "hero clockwise"
+      ],
+      [
+        6,
+        "hero counterclockwise"
+      ],
+      [
+        6,
+        "interruption recovery"
+      ],
+      [
+        6,
+        "use ladle"
+      ],
+      [
+        6,
+        "use remote"
+      ],
+      [
+        6,
+        "bed transfer"
+      ],
+      [
+        6,
+        "loaded doorway"
+      ],
+      [
+        6,
+        "quiet checkpoint"
+      ]
+    ],
+    "openToClose": null,
+    "failures": [
+      {
+        "t": 2204.6056,
+        "message": "Window lost focus"
+      }
+    ],
+    "scoredInputTransitions": 8413,
+    "scoredActions": {
+      "hero clockwise": {
+        "attempt": 4,
+        "complete": 4,
+        "canceled": 0,
+        "failed": 0
+      },
+      "acquire tumbler": {
+        "attempt": 19,
+        "complete": 19,
+        "canceled": 0,
+        "failed": 0
+      },
+      "place-dining": {
+        "attempt": 14,
+        "complete": 14,
+        "canceled": 0,
+        "failed": 0
+      },
+      "hero counterclockwise": {
+        "attempt": 4,
+        "complete": 4,
+        "canceled": 0,
+        "failed": 0
+      },
+      "interruption recovery": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "pickup before contact": {
+        "attempt": 0,
+        "complete": 0,
+        "canceled": 1,
+        "failed": 0
+      },
+      "release": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "acquire ladle": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "use ladle": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate kitchen-tap": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "put-ladle": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "release-ladle": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "acquire remote": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "use remote": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate television": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate living-fan": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "release-remote": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "put-remote": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate bath-door": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate basin-tap": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate shower": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "loaded doorway": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate bed-door": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "bed transfer": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate bed-fan": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "operate bedside-lamp": {
+        "attempt": 6,
+        "complete": 6,
+        "canceled": 0,
+        "failed": 0
+      },
+      "place-kitchen": {
+        "attempt": 3,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "acquire book": {
+        "attempt": 2,
+        "complete": 2,
+        "canceled": 0,
+        "failed": 0
+      },
+      "use book": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "put-book": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "release-book": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "quiet checkpoint": {
+        "attempt": 0,
+        "complete": 3,
+        "canceled": 0,
+        "failed": 0
+      },
+      "acquire case": {
+        "attempt": 2,
+        "complete": 2,
+        "canceled": 0,
+        "failed": 0
+      },
+      "put-case": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "release-case": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "partial descent": {
+        "attempt": 0,
+        "complete": 0,
+        "canceled": 1,
+        "failed": 0
+      },
+      "acquire bucket": {
+        "attempt": 2,
+        "complete": 2,
+        "canceled": 0,
+        "failed": 0
+      },
+      "put-bucket": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      },
+      "release-bucket": {
+        "attempt": 1,
+        "complete": 1,
+        "canceled": 0,
+        "failed": 0
+      }
+    },
+    "checkpoints": [
+      {
+        "block": 1,
+        "elapsedSeconds": 900.0286,
+        "pacingMs": {
+          "samples": 35965,
+          "p50": 16.700000762939453,
+          "p95": 16.799999237060547,
+          "p99": 18.600000381469727,
+          "worst": 116.5999984741211,
+          "lateFraction": 2.7804810232170165e-05
+        },
+        "simulationTime": 900.0249999991175,
+        "physicsTicks": 108003,
+        "clampedMs": 0,
+        "resources": {
+          "physicsBodies": 146,
+          "householdProps": 7,
+          "geometries": 242,
+          "textures": 47,
+          "programs": 57,
+          "sceneChildren": 121,
+          "pixelScale": 1
+        },
+        "completedActions": 48,
+        "failedActions": [],
+        "sampledHeapBytes": {
+          "samples": 10,
+          "min": 119317617,
+          "median": 123878310.5,
+          "max": 135361818
+        },
+        "quiet": {
+          "state": "playing",
+          "room": "living",
+          "held": false,
+          "item": null,
+          "seat": null,
+          "busy": false,
+          "usingItem": false
+        },
+        "cameraHeadingErrorDeg": 1.1517154378568168
+      },
+      {
+        "block": 2,
+        "elapsedSeconds": 1500.0233999999998,
+        "pacingMs": {
+          "samples": 35970,
+          "p50": 16.700000762939453,
+          "p95": 18.100000381469727,
+          "p99": 18.700000762939453,
+          "worst": 19.299999237060547,
+          "lateFraction": 0
+        },
+        "simulationTime": 1500.0199999985687,
+        "physicsTicks": 180002,
+        "clampedMs": 0,
+        "resources": {
+          "physicsBodies": 146,
+          "householdProps": 7,
+          "geometries": 242,
+          "textures": 47,
+          "programs": 57,
+          "sceneChildren": 121,
+          "pixelScale": 1
+        },
+        "completedActions": 46,
+        "failedActions": [],
+        "sampledHeapBytes": {
+          "samples": 10,
+          "min": 123660161,
+          "median": 129031296.5,
+          "max": 133798531
+        },
+        "quiet": {
+          "state": "playing",
+          "room": "living",
+          "held": false,
+          "item": null,
+          "seat": null,
+          "busy": false,
+          "usingItem": false
+        },
+        "cameraHeadingErrorDeg": -0.7976767908907357
+      },
+      {
+        "block": 3,
+        "elapsedSeconds": 2100.0204000000003,
+        "pacingMs": {
+          "samples": 35970,
+          "p50": 16.700000762939453,
+          "p95": 17.600000381469727,
+          "p99": 18.700000762939453,
+          "worst": 19.399999618530273,
+          "lateFraction": 0
+        },
+        "simulationTime": 2100.016899998371,
+        "physicsTicks": 252002,
+        "clampedMs": 0,
+        "resources": {
+          "physicsBodies": 146,
+          "householdProps": 7,
+          "geometries": 242,
+          "textures": 47,
+          "programs": 57,
+          "sceneChildren": 121,
+          "pixelScale": 1
+        },
+        "completedActions": 47,
+        "failedActions": [],
+        "sampledHeapBytes": {
+          "samples": 10,
+          "min": 121978744,
+          "median": 131334381.5,
+          "max": 137932979
+        },
+        "quiet": {
+          "state": "playing",
+          "room": "living",
+          "held": false,
+          "item": null,
+          "seat": null,
+          "busy": false,
+          "usingItem": false
+        },
+        "cameraHeadingErrorDeg": 1.2640109722796713
+      }
+    ],
+    "matchedOpeningAndClosingActions": null,
+    "lipsAtSipPeakMm": [
+      8.562052864374942e-05,
+      7.944424415560045e-05,
+      8.101353745082888e-05,
+      7.919127348188305e-05,
+      8.266255978267738e-05,
+      8.142958819226908e-05,
+      8.164699934133916e-05,
+      8.383343374835884e-05
+    ],
+    "recordBytes": 645294,
+    "simulationSecondsToLastCheckpoint": 1800.0044999983186,
+    "physicsTicksToLastCheckpoint": 216001
+  }
+}
