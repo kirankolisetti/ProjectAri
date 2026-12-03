@@ -74,12 +74,13 @@ async function foregroundPair() {
   const height = Math.min(720, Math.floor((innerHeight - 60) / 8) * 8);
   view.style.width = width + 'px';
   view.style.height = height + 'px';
+  const recorder = Boolean(document.querySelector('meta[name="foreground-recorder"]'));
   const db = await new Promise((resolve,reject) => {
     const request = indexedDB.open('ari-foreground-records',1);
     request.onupgradeneeded = () => request.result.createObjectStore('records',{keyPath:'startedAt'});
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-  });
+  }).catch(() => null);
   function showRecord(record) {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
@@ -100,23 +101,35 @@ async function foregroundPair() {
     });
     details.append(summary,download,content);
     archive.append(details);
+    return details;
   }
   async function save(record) {
-    showRecord(record);
-    const localCopy = new Promise((resolve,reject) => {
+    const details = showRecord(record);
+    const browserCopy = db && new Promise((resolve,reject) => {
       const tx = db.transaction('records','readwrite');
       tx.objectStore('records').put(record);
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
-    });
-    const copies = [localCopy];
-    if (document.querySelector('meta[name="foreground-recorder"]')) copies.push(sendToLauncher('/foreground-result',record));
-    if ((await Promise.allSettled(copies)).every(copy => copy.status === 'rejected')) {
-      throw Error('Click Download JSON to keep this record before leaving the page.');
+    }).then(() => true,() => false);
+    if (recorder) {
+      for (const delay of [0,1000,3000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve,delay));
+        try {
+          await sendToLauncher('/foreground-result',record);
+          return;
+        } catch (error) {
+          header.textContent = error.message;
+        }
+      }
     }
+    if (await browserCopy) {
+      if (recorder) details.querySelector('summary').append(' · Saved in browser storage only');
+      return;
+    }
+    throw Error('Automatic saving failed. The run record is still available on this page.');
   }
   async function sendToLauncher(path,record) {
-    if (!document.querySelector('meta[name="foreground-recorder"]')) return;
+    if (!recorder) return;
     const response = await fetch(path,{method:'POST',headers:{
       'Content-Type':'application/json','X-Ari-Check':'__CHECK_TOKEN__'
     },body:JSON.stringify(record)});
@@ -124,6 +137,7 @@ async function foregroundPair() {
   }
   if (new URLSearchParams(location.search).has('records')) {
     view.remove(); header.textContent = 'Saved foreground run records';
+    if (!db) { header.textContent = 'Browser archive unavailable.'; return; }
     const request = db.transaction('records').objectStore('records').getAll();
     request.onsuccess = () => request.result.forEach(showRecord);
     return;
@@ -140,6 +154,10 @@ async function foregroundPair() {
     const start = game.document.getElementById('start');
     if (!start) throw Error('The packaged ' + mode + ' page could not load.');
     while (!game.projectAriEndurance || !document.hasFocus() || document.hidden || start.disabled) await nextFrame();
+    // Standalone QA packages download their own JSON. The paired launcher owns persistence.
+    game.document.addEventListener('click',event => {
+      if (!event.isTrusted && event.target.closest?.('a[download]')) event.preventDefault();
+    },true);
     game.focus(); start.click();
     let clipped = false;
     const checkSize = () => {
