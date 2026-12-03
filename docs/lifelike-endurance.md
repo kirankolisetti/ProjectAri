@@ -13,7 +13,7 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Foreground Chrome reliability, memory and pacing | Pending | The short access test recorded zero scored endurance minutes. The matched 10-minute baseline and 60-minute candidate are available from the launcher. Desktop P95, P99, late-frame fraction and heap trend await those runs. |
 | Export parity | Pass in glTF replay | The five existing clips and the recorded gameplay sequence cover 1,410 samples of all 52 joints and six facial weights. Maximum world-space replay errors were 0.035 mm and 0.0051°. |
 | Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
-| Blender playback | Recheck pending | The initial desktop review reached all six actions, then stopped on an empty parent named `Skin`. The review now resolves the face by its armature and facial shape keys. The Blender-only launcher records bone positions and morph errors across the capture. |
+| Blender playback | Pass | Desktop Blender 4.0.1 evaluated all six imported actions. The corrected review selected the face mesh `Skin.001` and compared all 52 joint positions and six facial weights on each of the 817 frames of the 27.2 s tumbler sequence. Maximum errors were 0.04211 mm in joint position and 0.00007876 in facial weight, within the respective 0.1 mm and 0.0001 limits. |
 
 ## What changed in the player
 
