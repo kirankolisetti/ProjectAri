@@ -4,14 +4,15 @@ import {Body, Box, Cylinder, Vec3, Quaternion} from '../vendor/cannon-es.mjs';
 const alongHandle=[Math.SQRT1_2,0,0,Math.SQRT1_2], flat=[.5,.5,.5,.5], upright=[0,0,0,1];
 const rot=(axis,angle)=>new T.Quaternion().setFromAxisAngle(axis,angle);
 const remoteFrame=rot(new T.Vector3(0,1,0),-55*Math.PI/180).multiply(new T.Quaternion(...flat)).toArray();
-const ladleFrame=rot(new T.Vector3(0,0,1),2.1).multiply(new T.Quaternion(...alongHandle)).toArray();
+// Grip-frame +Y points from the little finger toward the index, up the handle.
+const ladleFrame=rot(new T.Vector3(0,0,1),-1.04).multiply(new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2)).toArray();
 // Positions and dimensions in metres, masses in kg. Sockets mark the hand contact,
 // not the object's centre of mass. Grip-frame +Y runs across the four knuckles.
 export const stirringPot={x:.93,y:.904,z:9.414,innerRadius:.116,rimHeight:.134};
 export const household = {
-  remote:{name:'TV remote',grasp:'remote',mass:.11,home:[2.249,.437,2.24],yaw:Math.PI,size:[.046,.018,.152],sockets:[[0,0,0]],frame:remoteFrame,carry:[-.18,1.01,.24],carryEuler:[.40,-.51,-.055],use:'Press TV power'},
+  remote:{name:'TV remote',grasp:'remote',mass:.11,home:[2.249,.437,2.24],yaw:Math.PI,size:[.046,.018,.152],sockets:[[0,0,0]],frame:remoteFrame,carry:[-.218,1.01,.272],carryEuler:[.40,-.51,-.055],use:'Press TV power'},
   bucket:{name:'bath bucket',grasp:'bucket',mass:.52,home:[8.93,.210,5.20],size:[.29,.255,.29],sockets:[[0,.216,0]],frame:alongHandle,carry:[-.333,.527,.109],use:''},
-  ladle:{name:'serving ladle',grasp:'ladle',mass:.14,home:[1.17,.929,9.46],size:[.083,.048,.30],sockets:[[0,.003,-.066]],frame:ladleFrame,carry:[-.15,1.03,.28],carryEuler:[.88,-1.08,-.60],use:'Stir'},
+  ladle:{name:'serving ladle',grasp:'ladle',mass:.14,home:[1.17,.929,9.46],size:[.083,.048,.30],sockets:[[0,.003,-.066]],frame:ladleFrame,carry:[-.18,1.025,.385],carryEuler:[1.08,-1.64,-.68],use:'Stir'},
   bottle:{name:'water bottle',grasp:'bottle',mass:.68,home:[4.395,1.028,7.33],size:[.058,.249,.058],sockets:[[0,-.012,0]],frame:upright,carry:[-.224,1.03,.27],use:'Inspect bottle'},
   book:{name:'paperback',grasp:'book',mass:.24,home:[4.508,.530,1.99],size:[.104,.021,.168],sockets:[[0,0,0]],frame:flat,carry:[-.20,1.04,.26],carryEuler:[-.23,-1.12,-.08],use:'Read cover'},
   box:{name:'packed moving box',grasp:'case',mass:7.5,home:[7.72,.147,3.50],size:[.338,.286,.272],sockets:[[-.216,.094,0],[.216,.094,0]],frame:alongHandle,carry:[0,.82,.255],use:''},

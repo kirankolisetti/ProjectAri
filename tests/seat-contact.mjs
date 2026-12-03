@@ -59,3 +59,42 @@ export function lapContact(actor,side){
  });
  return Object.fromEntries(spec.map((n,i)=>[n,gaps[i]]));
 }
+
+// Cast outward from each posed forearm and hand vertex against the side of
+// the shirt. Sleeves are allowed to cover skin and are excluded in bind space.
+export function armShirtOverlap(actor) {
+  const shirt=actor.getObjectByName('Cotton_Tee'),skin=actor.getObjectByName('Skin');
+  actor.updateMatrixWorld(true);
+  const local=actor.matrixWorld.clone().invert(), posed=(mesh,i)=>
+    mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(mesh.matrixWorld).applyMatrix4(local);
+  const names=mesh=>mesh.skeleton.bones.map(b=>b.name.replace(/^mixamorig:?/,''));
+  const garment=shirt.geometry,clothBones=names(shirt),skinBones=names(skin),index=garment.index;
+  const cloth=Array.from({length:garment.attributes.position.count},(_,i)=>posed(shirt,i));
+  const tris=[];
+  for(let i=0;i<index.count;i+=3){
+    const ids=[index.getX(i),index.getX(i+1),index.getX(i+2)];
+    if(ids.some(j=>/Arm|Hand/.test(clothBones[garment.attributes.skinIndex.getX(j)])))continue;
+    const [a,b,c]=ids.map(j=>cloth[j]);
+    tris.push({a,b,c,minY:Math.min(a.y,b.y,c.y),maxY:Math.max(a.y,b.y,c.y),minZ:Math.min(a.z,b.z,c.z),maxZ:Math.max(a.z,b.z,c.z)});
+  }
+  const ray=new T.Ray(),hit=new T.Vector3(),out={};
+  for(const [side,sign] of [['Right',-1],['Left',1]]){
+    ray.direction.set(sign,0,0);
+    let worst=0,inside=0,samples=0;
+    for(let i=0;i<skin.geometry.attributes.position.count;i++){
+      const part=skinBones[skin.geometry.attributes.skinIndex.getX(i)];
+      if(!part.startsWith(side+'ForeArm')&&!part.startsWith(side+'Hand'))continue;
+      const v=posed(skin,i);samples++;ray.origin.copy(v);
+      let crossings=0,depth=Infinity;
+      for(const t of tris){
+        if(v.y<t.minY||v.y>t.maxY||v.z<t.minZ||v.z>t.maxZ)continue;
+        if(ray.intersectTriangle(t.a,t.b,t.c,false,hit)){
+          crossings++;depth=Math.min(depth,Math.abs(hit.x-v.x));
+        }
+      }
+      if(crossings%2 && depth>.0005){inside++;worst=Math.max(worst,depth);}
+    }
+    out[side]={samples,inside,depthMm:+(1000*worst).toFixed(1)};
+  }
+  return out;
+}

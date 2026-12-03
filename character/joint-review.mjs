@@ -11,6 +11,13 @@ export function createJointSampler(root, skin, rest) {
       inverseParent:parentBind.clone().invert(),inverseLocal:bind.local.clone().invert()};
   });
   const q=new THREE.Quaternion(),p=new THREE.Vector3(),inverse=new THREE.Matrix4();
+  const elbowFrames=['Right','Left'].map(side=>{
+    const bone=suffix=>joints.find(j=>j.name===side+suffix).bone;
+    const arm=bone('Arm'),elbow=bone('ForeArm'),hand=bone('Hand');
+    const bindBend=rest.get(hand).position.clone().sub(rest.get(elbow).position)
+      .applyQuaternion(rest.get(arm).rotation.clone().invert());
+    return {arm,bindBend};
+  });
   const deg=THREE.MathUtils.radToDeg;
   const round=v=>Number(v.toFixed(3));
   return ()=>{
@@ -36,13 +43,20 @@ export function createJointSampler(root, skin, rest) {
       const [thigh,knee,ankle]=['UpLeg','Leg','Foot'].map(bone);
       const [shoulder,elbow,hand]=['Arm','ForeArm','Hand'].map(bone);
       const upperArmTilt=deg(Math.atan2(Math.hypot(elbow[0]-shoulder[0],elbow[2]-shoulder[2]),shoulder[1]-elbow[1]));
+      // Angle between the rig's elbow crease and the actual bend plane.
+      const frame=elbowFrames[i],axis=new THREE.Vector3().fromArray(elbow).sub(new THREE.Vector3().fromArray(shoulder)).normalize();
+      const posed=new THREE.Vector3().fromArray(hand).sub(new THREE.Vector3().fromArray(elbow)).projectOnPlane(axis);
+      const crease=frame.bindBend.clone().applyQuaternion(frame.arm.getWorldQuaternion(q))
+        .transformDirection(inverse).projectOnPlane(axis);
+      const elbowPlaneError=round(deg(crease.angleTo(posed)));
+      const thumbSideRiseMm=round(1000*(bone('HandIndex1')[1]-bone('HandPinky1')[1]));
       const [heel,ball,toe]=(i?[15281,14912,15680]:[13984,13618,14384]).map(index=>
         skin.getVertexPosition(index,p).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse).toArray());
       const thighForward=tilt(thigh,knee),shinForward=tilt(knee,ankle);
       const solePitch=deg(Math.atan2(ball[1]-heel[1],ball[2]-heel[2]));
       return {thighForward:round(thighForward),kneeFlex:round(thighForward-shinForward),
         ankleDorsi:round(solePitch-shinForward),elbowFlex:round(fold(shoulder,elbow,hand)),
-        upperArmTilt:round(upperArmTilt),elbowOutMm:round((i?1:-1)*(elbow[0]-shoulder[0])*1000),
+        elbowPlaneError,thumbSideRiseMm,upperArmTilt:round(upperArmTilt),elbowOutMm:round((i?1:-1)*(elbow[0]-shoulder[0])*1000),
         heelMm:round(heel[1]*1000),ballMm:round(ball[1]*1000),toeMm:round(toe[1]*1000)};
     });
     return {rotations,points,sides};

@@ -14,7 +14,7 @@ export function createHandling(sim,scene,kit){
   const props=createHousehold(sim,scene,kit);
   const screen=scene.getObjectByName('Television screen').getWorldPosition(new T.Vector3());
   const pot=new T.Vector3(stirringPot.x,stirringPot.y+stirringPot.rimHeight,stirringPot.z);
-  const pickupFrame=new T.Quaternion(),lengthAxis=new T.Vector3(),palmDown=new T.Vector3(),acrossHandle=new T.Vector3();
+  const pickupFrame=new T.Quaternion(),lengthAxis=new T.Vector3(),knuckles=new T.Vector3(),acrossHandle=new T.Vector3();
   const aimBasis=new T.Matrix4(),aimQ=new T.Quaternion(),axis=new T.Vector3(),bowl=new T.Vector3();
   const bowlOffset=new T.Vector3(0,0,.112),up=new T.Vector3(0,1,0);
   let useTarget=null,carryTuck=0,placementLift=0;
@@ -80,16 +80,18 @@ export function createHandling(sim,scene,kit){
   function prepare(dt,actor,gesture,seated,manualSpeed,approach,seat){
     const o=props.held||gesture?.a.item||returnGrip;
     if(!o)return null;
+    objectGrip.approaching=gesture?.a.kind==='item' && !props.held && !gesture.applied;
     objectGrip.sockets=o.sockets;objectGrip.grasp=o.spec.grasp;frameQ.fromArray(o.spec.frame);objectGrip.press=0;
     if(o.id==='ladle'){
       if(!props.held && gesture?.a.kind==='item'){
-        // A resting shaft can roll on the counter or floor. Approach from above,
-        // then roll into the working grip about its long axis after lift-off.
-        lengthAxis.set(0,0,1).applyQuaternion(o.mesh.quaternion);
-        palmDown.set(0,-1,0).addScaledVector(lengthAxis,lengthAxis.y);
-        if(palmDown.lengthSq()>.02){
-          palmDown.normalize();acrossHandle.crossVectors(lengthAxis,palmDown);
-          pickupFrame.setFromRotationMatrix(aimBasis.makeBasis(acrossHandle,lengthAxis,palmDown));
+        // Align the fingers with the approach projected across the shaft.
+        // A horizontal utensil can be collected from either side of the counter.
+        lengthAxis.set(0,0,-1).applyQuaternion(o.mesh.quaternion);
+        knuckles.set(-.22,1.10,0).applyMatrix4(actor.root.matrixWorld);
+        knuckles.subVectors(o.mesh.position,knuckles).projectOnPlane(lengthAxis);
+        if(knuckles.lengthSq()>.0004){
+          knuckles.normalize();acrossHandle.crossVectors(lengthAxis,knuckles);
+          pickupFrame.setFromRotationMatrix(aimBasis.makeBasis(acrossHandle,lengthAxis,knuckles));
           pickupFrame.premultiply(solvedQ.copy(o.mesh.quaternion).invert());
         }else pickupFrame.copy(frameQ);
         frameQ.copy(pickupFrame);
@@ -111,12 +113,17 @@ export function createHandling(sim,scene,kit){
       position.fromArray(o.spec.carry);
       if(seat && (o.id==='remote'||o.id==='ladle')){
         // Rest beside the near thigh as the pelvis sinks and moves rearward.
-        bowl.set(-.16,seat.seatHeight-seat.support.compression+.32,.18-.16*seat.support.recline);
+        bowl.set(-.22,seat.seatHeight-seat.support.compression+.32,.25-.12*seat.support.recline);
         position.lerp(bowl,seated);
       }else position.y-=seated*(o.id==='bucket'||o.id==='case'?.14:.32);
+      if(o.id==='ladle'){
+        // Carry below the waist in open space, then clear the worktop as the pan comes within reach.
+        const distance=Math.hypot(actor.root.position.x-pot.x,actor.root.position.z-pot.z);
+        position.y-=.075*smooth(distance,.55,1.0)*(1-seated);
+      }
       const carry=o.spec.carryEuler;angles.set(carry?.[0]??0,carry?.[1]??0,carry?.[2]??0,'YXZ');
       if(o.id==='remote'){
-        position.x+=.145*motion;position.z+=(.10-.04*seated)*motion;position.y+=.12*motion;
+        position.x+=(.145+.055*seated)*motion;position.z+=(.10-.085*seated)*motion;position.y+=.12*motion;
         objectGrip.press=smooth(useTime,.40,.56)*(1-smooth(useTime,.76,.94));
         o.powerButton.position.y=.0097-.0011*objectGrip.press;
       }
@@ -134,8 +141,8 @@ export function createHandling(sim,scene,kit){
         const descend=smooth(useTime,.43,.67)*(1-smooth(useTime,1.53,1.78));
         const orbit=2*Math.PI*smooth(useTime,.69,1.51);
         const approach=smooth(useTime,0,.41)*(1-smooth(useTime,1.80,2.08));
-        const yaw=actor.root.rotation.y-.32+.10*Math.sin(orbit)*descend;
-        aimQ.setFromEuler(angles.set(1.23+.055*Math.cos(orbit)*descend,yaw,.08*Math.sin(orbit)*descend,'YXZ'));
+        const yaw=actor.root.rotation.y-.72+.10*Math.sin(orbit)*descend;
+        aimQ.setFromEuler(angles.set(1.33+.035*Math.cos(orbit)*descend,yaw,-.05+.08*Math.sin(orbit)*descend,'YXZ'));
         bowl.set(pot.x+.032*descend*Math.cos(orbit),pot.y+.069-.117*descend,pot.z+.032*descend*Math.sin(orbit));
         bowl.sub(axis.copy(bowlOffset).applyQuaternion(aimQ));
         position.lerp(bowl,approach);rotation.slerp(aimQ,approach);
@@ -173,6 +180,11 @@ export function createHandling(sim,scene,kit){
         position.y=T.MathUtils.lerp(placeStart.y,clearance,smooth(t,0,.26));
         position.y=T.MathUtils.lerp(position.y,goal.y,smooth(t,.70,.96));
         rotation.copy(placeStartQ).slerp(solvedQ.setFromAxisAngle(up,gesture.a.yaw??0),across);
+      }
+      if(o.id==='ladle'){
+        // Once the bowl clears a counter edge, finish the turn from the last
+        // feasible tool orientation over time.
+        rotation.copy(solvedQ.copy(o.mesh.quaternion).rotateTowards(rotation,8*dt));
       }
       props.constrain(o,position,rotation);objectGrip.amount=objectGrip.closure=1;
     }else if(gesture?.a.kind==='item'&&!gesture.applied){

@@ -163,12 +163,14 @@ function createMotion(root, skin) {
   });
   const gripHand=limbs[0];
   const palmAxis=vector(0,0,1),foreAxis=vector(),relative=quaternion();
+  const ladleStart=quaternion(),pickupHand=quaternion();
+  let approachingLadle=false;
   const handWorld=quaternion(),foreWorld=quaternion(),upperWorld=quaternion(),twist=quaternion();
   const padPoint=vector(), padTarget=vector(), fixedHand=quaternion();
-  const upperAxis=vector();
+  const upperAxis=vector(), flexPlane=vector(), posedPlane=vector(), crossPlane=vector();
   // Rotate the forearm about the elbow-to-wrist line. The wrist position and
   // fitted hand orientation remain exact, including during pronation and release.
-  function shareForearmRoll(limb,amount,dt){
+  function shareForearmRoll(limb,amount,dt,alignElbow=false){
     if(amount<.001)return;
     const fore=limb.arm.second,hand=limb.hand;
     hand.getWorldQuaternion(handWorld);fore.getWorldQuaternion(foreWorld);
@@ -181,13 +183,26 @@ function createMotion(root, skin) {
     // immediately around that singularity, then return to the shortest twist.
     const roll=Math.abs(angle)>Math.PI-.16 && Math.abs(limb.roll)>2.2 ? Math.sign(limb.roll)*Math.abs(angle):angle;
     const desired=clamp(roll,-2.9,2.9)*amount*.94;
-    limb.roll+=clamp(desired-limb.roll,-dt*16,dt*16);
+    const rollStep=dt*(alignElbow?7:16);
+    limb.roll+=clamp(desired-limb.roll,-rollStep,rollStep);
     // A large pronation also turns the upper arm about its shaft. Reconstruct
     // the child frames in world space so neither joint endpoint moves.
     const upper=limb.arm.first;
     upperAxis.subVectors(limb.arm.bend,limb.arm.start).normalize().applyQuaternion(rootQ);
     upper.getWorldQuaternion(upperWorld);upper.parent.getWorldQuaternion(parentQ);
-    twist.setFromAxisAngle(upperAxis,.46*limb.roll*upperAxis.dot(foreAxis));
+    let upperRoll=.46*limb.roll*upperAxis.dot(foreAxis);
+    if(alignElbow){
+      // Turn the upper arm until the mesh’s elbow crease faces the bend.
+      // Pronation can then turn the forearm without rotating that crease.
+      flexPlane.copy(limb.bindFlex).applyQuaternion(upperWorld);
+      flexPlane.addScaledVector(upperAxis,-flexPlane.dot(upperAxis)).normalize();
+      posedPlane.copy(foreAxis).addScaledVector(upperAxis,-foreAxis.dot(upperAxis));
+      const bendWeight=smoothstep(posedPlane.length(),.12,.50)*amount;
+      posedPlane.normalize();
+      const hingeRoll=Math.atan2(upperAxis.dot(crossPlane.crossVectors(flexPlane,posedPlane)),flexPlane.dot(posedPlane));
+      upperRoll=lerp(upperRoll,hingeRoll,bendWeight);
+    }
+    twist.setFromAxisAngle(upperAxis,upperRoll);
     upper.quaternion.copy(parentQ.invert()).multiply(twist).multiply(upperWorld);
     twist.setFromAxisAngle(foreAxis,limb.roll);
     fore.parent.getWorldQuaternion(parentQ);
@@ -203,6 +218,8 @@ function createMotion(root, skin) {
     limb.gripToBind=quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(sideAxis,vertical,forward));
     limb.bindToGrip=limb.gripToBind.clone().invert();
     limb.bindHandInverse=rest.get(limb.hand).rotation.clone().invert();
+    limb.bindFlex=vector().subVectors(bindPoint(limb.hand),bindPoint(limb.arm.second))
+      .normalize().applyQuaternion(rest.get(limb.arm.first).rotation.clone().invert());
     limb.lapSupport=createLapSupport(root.getObjectByName('Cotton_Trousers'),skin,
       bindPoint(limb.leg.first),bindPoint(limb.leg.second),limb.s,sideAxis.clone().multiplyScalar(-limb.s));
     limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;limb.roll=0;limb.lapLine=vector();limb.fits={};
@@ -548,18 +565,18 @@ function createMotion(root, skin) {
       shoulder.quaternion.copy(chest).invert().multiply(q).multiply(chest).multiply(rest.get(shoulder).local);
       modelPosition(limb.arm.first, limb.wrist);
       const length = (limb.arm.upper + limb.arm.lower) * .986;
-      const outward = .045*scale, forward = .071*scale;
+      const outward = .070*scale, forward = .071*scale;
       limb.wrist.x += sign * outward;
       limb.wrist.z += forward;
       limb.wrist.y -= Math.sqrt(length*length - outward*outward - forward*forward);
       target.set(sign*.237, .873 + .12*Math.abs(swing)+.115*jog, .063+swing*(1+.27*jog)+.075*jog).multiplyScalar(scale);
       limb.wrist.lerp(target,moving);
       // Follow each solved femur as the pelvis settles into either support.
-      // Keep the palm over cloth and leave room for the projected fingertips.
+      // Land on the outside half of the thigh so the forearm clears the shirt.
       const lapWeight=smoothstep(sit,.34,.98);
-      const lapFraction = lerp(.57, (i===0?.47:.42)-.18*recline, settled);
+      const lapFraction = lerp(.57, (i===0?.52:.50)-.11*recline, settled);
       limb.sitWrist.lerpVectors(limb.leg.start,limb.leg.bend,lapFraction);
-      limb.sitWrist.y+=.126*scale;limb.sitWrist.x+=sign*.004;
+      limb.sitWrist.y+=.126*scale;limb.sitWrist.x+=sign*.066;
       limb.lapLine.subVectors(limb.leg.bend,limb.leg.start);
       limb.lapLine.x-=sign*.045;limb.lapLine.y=0;limb.lapLine.normalize();
       const freeLap=lapWeight>.001 && !(object?.sockets[i]||i===0&&options.holding);
@@ -599,7 +616,8 @@ function createMotion(root, skin) {
           limb.wrist.z+=.080*Math.sin(Math.PI*lift);
         }
       }
-      if (handReach>.001) {
+      const pickingLadle=object?.grasp==='ladle' && object.approaching && object.sockets[i];
+      if (handReach>.001 && !pickingLadle) {
         target.set(sign*.205,lerp(1.06,seatHeight+.40,sit),.495);
         if (hasReachTarget) {
           target.copy(localTarget);
@@ -643,13 +661,15 @@ function createMotion(root, skin) {
       }
       elbowGuide.copy(limb.elbowPole);
       restElbow.set(sign*.12,-1,-.25);
-      elbowGuide.lerp(restElbow,settled);
+      const lapElbowWidth=lerp(.50,.25,handHold);
+      elbowGuide.lerp(target.set(sign*lapElbowWidth,-1,-.22),settled);
       if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
       if(grasp && (object.grasp==='remote'||object.grasp==='ladle')){
         // Balance the weight of the upper arm against the knuckle direction.
         // The forearm turns toward the tool while the wrist stays in line.
         target.copy(palmAxis).applyQuaternion(objectFrame).negate();
         restElbow.lerp(target,object.grasp==='ladle'?.58:.48);
+        if(object.grasp==='remote')restElbow.x+=sign*.12;
         elbowGuide.lerp(restElbow,object.amount);
       }else if(grasp && object.grasp!=='tumbler'){
         // Bring the elbow behind the intended palm line. The side bias keeps
@@ -674,15 +694,32 @@ function createMotion(root, skin) {
         rotate(limb.hand,gripRotation);
         limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,handHold));
       }
+      if(i===0 && pickingLadle && !approachingLadle){
+        limb.hand.getWorldQuaternion(ladleStart);
+        pickupHand.copy(limb.hand.quaternion);
+      }
+      if(i===0)approachingLadle=Boolean(pickingLadle);
       if(grasp){
         looseHand.copy(limb.hand.quaternion);
         gripRotation.copy(objectFrame).multiply(limb.bindToGrip);
         rotate(limb.hand,gripRotation);
-        limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,object.amount));
+        if(pickingLadle){
+          // A fixed starting orientation keeps the approaching palm on the
+          // same arc even as shoulder and elbow turn under it.
+          limb.hand.getWorldQuaternion(handWorld);
+          fixedHand.slerpQuaternions(ladleStart,handWorld,object.amount);
+          limb.hand.quaternion.copy(limb.hand.parent.getWorldQuaternion(parentQ).invert()).multiply(fixedHand);
+        }else limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,object.amount));
       }
       if(grasp || handHold>.001 || lapWeight>.001)
-        shareForearmRoll(limb,Math.max(grasp?object.amount:0,handHold,lapWeight),dt);
+        shareForearmRoll(limb,Math.max(grasp?object.amount:0,handHold,lapWeight),dt,Boolean(grasp && object.grasp==='ladle'));
       else if(!options.fixture || i!==reachIndex)limb.roll=0;
+      if(pickingLadle){
+        // Before contact the free hand follows the turning forearm. Limit the
+        // rotation relative to that forearm until the pads arrive at the shaft.
+        const jointTarget=looseHand.copy(rest.get(limb.hand).local).rotateTowards(limb.hand.quaternion,lerp(.70,Math.PI,object.closure));
+        limb.hand.quaternion.copy(pickupHand.rotateTowards(jointTarget,6*dt));
+      }
       for (const [jointIndex,f] of limb.fingers.entries()) {
         const relaxed = lerp(lerp(.37,-.06,lapWeight),.85,handHold)*(1-.44*handReach);
         let flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
@@ -807,6 +844,7 @@ function createMotion(root, skin) {
   function reset() {
     Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
+    approachingLadle=false;
     for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});

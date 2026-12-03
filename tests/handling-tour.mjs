@@ -9,7 +9,19 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     for(const [x,z] of route)await walk(x,z);
     for(let i=0;snap().action!==id&&i<8;i++){tap('KeyQ');await delay(60);}
     await interactWith(id);
-    await until(()=>snap().item===id&&ready(),5500,'Could not latch '+id);
+    const approachWrist=[];
+    await until(()=>{
+      if(id==='ladle' && !snap().item){
+        const reach=qa.itemReach();
+        if(reach?.time>.10 && reach.time<.42)approachWrist.push(Math.hypot(...qa.joints().rotations.RightHand));
+      }
+      return snap().item===id && ready();
+    },5500,'Could not latch '+id);
+    if(id==='ladle'){
+      check('The approaching wrist stays aligned with the forearm before the fingers close',
+        {samples:approachWrist.length,maxWristRotation:Math.max(...approachWrist)},
+        approachWrist.length>2 && Math.max(...approachWrist)<50);
+    }
     await delay(650);
     const hands=qa.itemContact(), widths=qa.fingerWidths().filter(f=>hands.some(h=>f.name.startsWith(h.hand==='right'?'Right':'Left')));
     const pickupGaps=qa.itemReach().pickupGapsMm;
@@ -28,6 +40,11 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
       check(id+' rests with a low elbow and aligned wrist',{upperArmTilt,elbowFlex,elbowOutMm,wristBend:arms[0].angle},
         upperArmTilt<30 && elbowOutMm<90 && elbowFlex>60 && elbowFlex<115 && arms[0].angle<22);
     }
+  }
+  function ladlePose(){
+    const joint=qa.joints(),arm=joint.sides[0];
+    return {elbow:arm.elbowFlex,crease:arm.elbowPlaneError,thumbRiseMm:arm.thumbSideRiseMm,
+      wristRotation:Math.hypot(...joint.rotations.RightHand)};
   }
   async function release(id){
     const action=snap().action;
@@ -48,12 +65,17 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     const television=snap().actions.television;
     if(document.getElementById('drink').hidden)throw Error('Missing use prompt for '+id);
     tap('KeyF');await until(()=>snap().usingItem,1500,'No use action for '+id);
-    const poses=[];
+    const poses=[],stirArms=[];
     const hands=await until(()=>{
       const p=qa.heldPose();if(p)poses.push(p);
       if(id==='remote' && p?.time>.55 && p.time<.76 || id!=='remote' && p?.time>.45)return qa.itemContact();
     },2500,'Missing use pose for '+id);
-    await until(()=>{const p=qa.heldPose();if(p)poses.push(p);return !snap().usingItem;},3800,'Use did not recover for '+id);
+    await until(()=>{
+      const p=qa.heldPose();
+      if(p)poses.push(p);
+      if(id==='ladle' && p?.time>=.69 && p.time<=1.51)stirArms.push(ladlePose());
+      return !snap().usingItem;
+    },3800,'Use did not recover for '+id);
     check(id+' use retains the grip',{hands},snap().item===id&&hands.every(h=>h.errorMm<4&&h.overlapMm<4&&(id!=='remote'||h.buttonGapMm<2.5)));
     if(id==='remote'){
       const atKey=poses.filter(p=>p.time>=.55&&p.time<=.76);
@@ -64,6 +86,10 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     }
     if(id==='ladle'){
       const stir=poses.filter(p=>p.time>=.69&&p.time<=1.51),offsets=stir.map(p=>p.bowl);
+      check('Thumb stays above the little finger and elbow crease follows the stir', {samples:stirArms.length,
+        minThumbRiseMm:Math.min(...stirArms.map(a=>a.thumbRiseMm)),maxCreaseError:Math.max(...stirArms.map(a=>a.crease)),
+        maxWristRotation:Math.max(...stirArms.map(a=>a.wristRotation))},
+        stirArms.length>4 && stirArms.every(a=>a.thumbRiseMm>30 && a.crease<10 && a.wristRotation<35));
       const radii=offsets.map(([x,,z])=>Math.hypot(x,z));
       const quadrants=new Set(offsets.map(([x,,z])=>(x>=0?2:0)+(z>=0?1:0)));
       const gap=.116-.041-Math.max(...radii);
@@ -115,6 +141,9 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
   await use('bottle');await release('bottle');
   await visit('ladle',[[3.58,8.95],[1.16,8.99]]);await use('ladle');
   await walk(2.12,8.70);tap('KeyF');await delay(180);
+  const carry=ladlePose();
+  check('Open-space ladle carry has an open elbow, thumb-up grip and aligned wrist',carry,
+    carry.elbow>48 && carry.elbow<80 && carry.crease<9 && carry.thumbRiseMm>32 && carry.wristRotation<24);
   check('Ladle stays in hand and the stir prompt clears beyond the saucepan',{},
     snap().item==='ladle'&&!snap().usingItem&&document.getElementById('drink').hidden);
   await release('ladle');

@@ -1,4 +1,4 @@
-import {seatContact,lapContact} from './seat-contact.mjs';
+import {seatContact,lapContact,armShirtOverlap} from './seat-contact.mjs';
 // Run with Node 22.15+ using node tests/input.mjs. Set DOOR_TEST_HZ to
 // 30, 60 (default) or 120 to repeat the door and cup measurements. The game, DOM event
 // handlers, character rig, animation, geometry and simulation are production
@@ -40,8 +40,23 @@ function grip(left=false) {
   return palm.lerp(finger,.72);
 }
 
+function assertArmsClearOfShirt(label) {
+  const arms=armShirtOverlap(drawnScene.getObjectByName('Ari Kale'));
+  for(const [side,arm] of Object.entries(arms)){
+    assert.ok(arm.samples>2000 && arm.inside===0,label+' '+side+' forearm or hand enters shirt '+JSON.stringify(arm));
+  }
+}
+
+function watchSeatTransfer(frames) {
+  for(let i=0;i<frames;i++){
+    ticks(1);
+    if(i%6===0 && snap().seatAmount>.01)assertArmsClearOfShirt('Seat transfer at '+snap().seatAmount);
+  }
+}
+
 function checkSeatContact(id) {
   const m=seatContact(drawnScene,drawnScene.getObjectByName('Ari Kale'),id);
+  assertArmsClearOfShirt(id);
   const state=snap().support[id];
   assert.ok(m.seat.supported>0 && Math.abs(m.seat.gapMm)<6, id+' loaded seat '+JSON.stringify(m));
   assert.ok(id==='bed'?state.recline===0:Math.abs(m.back.gapMm)<7 && m.back.supported>0, id+' back contact '+JSON.stringify(m));
@@ -165,11 +180,11 @@ event(canvas, 'pointerdown', { pointerId:1, clientX:0, clientY:0, button:0 });
 event(canvas, 'pointermove', { pointerId:1, clientX:90, clientY:0 });
 event(canvas, 'pointerup', { pointerId:1 });
 walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
-expectAction('sofa'); tap('KeyE'); ticks(135);
+expectAction('sofa'); tap('KeyE'); watchSeatTransfer(135);
 assert.equal(snap().seat, 'sofa'); assert.equal(snap().seatAmount, 1);
 assert.equal(ui('prompt-text'), 'Stand up');
 ticks(85);checkSeatContact('sofa');
-tap('KeyE'); ticks(95); assert.equal(snap().seat, undefined);
+tap('KeyE'); watchSeatTransfer(95); assert.equal(snap().seat, undefined);
 console.log('PASS E auto-approach to sofa, full seated pose, E stand');
 
 walk(1.36,1.00); walk(2.42,.69);
@@ -437,6 +452,7 @@ function seatedDrink(id) {
   const qa=window.apartmentQA, cup=drawnScene.getObjectByName('Steel water tumbler');
   // The interaction prompt becomes available before the back cushion settles.
   ticks(65);
+  assertArmsClearOfShirt(id+' holding tumbler');
   const before=qa.joints().sides,axis=new T.Vector3(0,1,0);
   assert.ok(axis.applyQuaternion(cup.quaternion).y>.995 && before.every(arm=>
     arm.elbowFlex>50 && arm.elbowFlex<115 && arm.upperArmTilt<32), id+' braced the glass at arm’s length');
