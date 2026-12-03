@@ -46,6 +46,15 @@ function checkSeatContact(id) {
   assert.ok(m.seat.supported>0 && Math.abs(m.seat.gapMm)<6, id+' loaded seat '+JSON.stringify(m));
   assert.ok(id==='bed'?state.recline===0:Math.abs(m.back.gapMm)<7 && m.back.supported>0, id+' back contact '+JSON.stringify(m));
   assert.ok(state.compression>(id==='sofa'?.045:.030));
+  const {points,sides}=window.apartmentQA.joints();
+  const kneeSpread=points.LeftLeg[0]-points.RightLeg[0];
+  const ankleSpread=points.LeftFoot[0]-points.RightFoot[0];
+  assert.ok(kneeSpread>ankleSpread+.035, id+' knees stayed locked together');
+  for(const arm of sides){
+    assert.ok(arm.elbowFlex>50 && arm.elbowFlex<105 && arm.upperArmTilt<25, id+' reached for its lap');
+  }
+  assert.ok(window.apartmentQA.soles().every(foot=>foot.every(({point,floor})=>
+    Math.abs(point[1]-floor)<.006)),id+' relaxed pose lost floor contact');
   for(const side of ['Right','Left']){
     const lap=lapContact(drawnScene.getObjectByName('Ari Kale'),side);
     const fingertips=['HandIndex3','HandMiddle3','HandRing3','HandPinky3'].map(n=>lap[n]).filter(Number.isFinite);
@@ -425,11 +434,22 @@ function seatedDrink(id) {
   expectAction(id); tap('KeyE'); ticks(150);
   assert.equal(snap().seat,id); assert.equal(snap().seatAmount,1);
   assert.ok(snap().held && !element('drink').hidden);
+  const qa=window.apartmentQA, cup=drawnScene.getObjectByName('Steel water tumbler');
+  // The interaction prompt becomes available before the back cushion settles.
+  ticks(65);
+  const before=qa.joints().sides,axis=new T.Vector3(0,1,0);
+  assert.ok(axis.applyQuaternion(cup.quaternion).y>.995 && before.every(arm=>
+    arm.elbowFlex>50 && arm.elbowFlex<115 && arm.upperArmTilt<32), id+' braced the glass at arm’s length');
+  const free=lapContact(drawnScene.getObjectByName('Ari Kale'),'Left');
+  assert.ok(Number.isFinite(free.Hand) && Math.abs(free.Hand)<8, id+' free palm left the thigh');
   const anchor=player();
   press('KeyW',true); ticks(20); press('KeyW',false);
   assert.deepEqual(player(),anchor,'Seated movement displaced Ari');
   const result=assertSip(()=>tap('KeyF'),true);
   assert.ok(result.closestCm<1,'Seated rim contact on '+id);
+  const returned=qa.joints().sides[0];
+  assert.ok(Math.abs(returned.elbowFlex-before[0].elbowFlex)<7,
+    id+' drink recovery changed elbow flexion from '+before[0].elbowFlex+' to '+returned.elbowFlex);
   tap('KeyE'); ticks(90);
   assert.ok(!snap().seat && snap().held,'Standing up emptied the occupied hand');
   console.log('PASS carry, sit, sip and stand with cup on '+id,JSON.stringify(result));

@@ -236,6 +236,7 @@ function createMotion(root, skin) {
   const sipFingers = vector(.65,.73,.19).normalize();
   const sipApproach = .95; // Turn the glass toward the mouth from the side of the holding arm.
   const sipElbowPole = vector(-.38,-1,.75), elbowGuide = vector();
+  const kneeGuide = vector(), restElbow = vector(), lapCup = vector();
   let cupTilt = 0, cupOffset = 0;
   let reachIndex = 0;
   let hasPosition = false;
@@ -372,13 +373,17 @@ function createMotion(root, skin) {
     // Compensate for that slope at the rear trouser contact on both seats.
     const recline=clamp(options.recline||0,0,1);
     const sink=clamp(options.compression||0,0,.08);
-    const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12);
+    // Relax only after the seat takes the pelvis. Bring the limbs back under
+    // control as the trunk comes forward to stand.
+    const settled = smoothstep(sit,.65,.99)*(1-riseLoad);
+    const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12)
+      + .005*smoothstep(sink,.008,.035) + .004*smoothstep(sink,.039,.055);
     const splitFloor = options.floorAt ? Math.abs(limbs[0].groundY-limbs[1].groundY)*.47 : 0;
     const thighHeight = -splitFloor-.019*(options.objectGrip?.sockets.length===2?options.objectGrip.closure:0)+lerp(uprightHip,seatHeight+seatOffset-sink+.008*recline,sit) - (standingHip-.396*scale+.079*state.lowGrip)*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
-      lerp(.025,-.040,sit)-.104*recline+.013*moving-.125*crouch);
+      lerp(.025,-.040,sit)-.112*recline+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     const hipYaw = .078*Math.cos(p-.06)*moving;
     rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge-.115*recline, hipYaw, .025*sway+.013*turn,'YXZ')));
@@ -519,7 +524,11 @@ function createMotion(root, skin) {
         limb.groundY=ground;
         limb.ankle.y+=ground-worldPos.y;
       }
-      solve(limb.leg, limb.ankle, limb.legPole);
+      // The hips open over the planted soles. The slightly different femur
+      // rotations leave room for the forearms between the knees.
+      kneeGuide.copy(limb.legPole);
+      kneeGuide.x += sign*(i===0?.24:.20)*settled;
+      solve(limb.leg, limb.ankle, kneeGuide);
       rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       // Extend about the fitted forefoot axis during heel rise, then release
       // through swing. The lookup above includes the corresponding skinned sole.
@@ -531,7 +540,7 @@ function createMotion(root, skin) {
       const reaching = i===reachIndex ? state.reach : 0;
       const occupied = object?.sockets[i] ? object.amount : 0;
       const clavicleAdvance = .14*reaching+.045*occupied-.045*Math.cos(phase*tau-.12)*moving;
-      const clavicleLift = .065*reaching+(i===0?.090*lift:0);
+      const clavicleLift = .065*reaching+(i===0?.090*lift:0)-.072*settled*(1-Math.max(reaching,i===0?lift:0));
       // Apply the offset in the chest's bind frame so its socket also follows
       // the chest during a turn. Arm IK then starts at the translated shoulder.
       const shoulder=limb.shoulder, chest=rest.get(shoulder.parent).rotation;
@@ -548,7 +557,8 @@ function createMotion(root, skin) {
       // Follow each solved femur as the pelvis settles into either support.
       // Keep the palm over cloth and leave room for the projected fingertips.
       const lapWeight=smoothstep(sit,.34,.98);
-      limb.sitWrist.lerpVectors(limb.leg.start,limb.leg.bend,.57);
+      const lapFraction = lerp(.57, (i===0?.47:.42)-.18*recline, settled);
+      limb.sitWrist.lerpVectors(limb.leg.start,limb.leg.bend,lapFraction);
       limb.sitWrist.y+=.126*scale;limb.sitWrist.x+=sign*.004;
       limb.lapLine.subVectors(limb.leg.bend,limb.leg.start);
       limb.lapLine.x-=sign*.045;limb.lapLine.y=0;limb.lapLine.normalize();
@@ -575,7 +585,12 @@ function createMotion(root, skin) {
       const handHold = i===0 ? state.hold : 0;
       if (i===0) {
         if (state.hold>.001) {
-          target.set(-.198*scale,lerp(1.086*scale,seatHeight+.35*scale,sit),.304*scale);
+          target.set(-.198*scale,1.086*scale,.304*scale);
+          // An upright glass beside the loaded thigh can rise to the mouth
+          // with elbow flexion, starting from a supported seated posture.
+          lapCup.lerpVectors(limb.leg.start,limb.leg.bend,.40);
+          lapCup.x-=.045;lapCup.y+=.245;
+          target.lerp(lapCup,sit);
           limb.wrist.lerp(target,state.hold);
         }
         if(sip>0){
@@ -627,8 +642,16 @@ function createMotion(root, skin) {
         limb.wrist.lerp(objectWrist,object.amount);
       }
       elbowGuide.copy(limb.elbowPole);
+      restElbow.set(sign*.12,-1,-.25);
+      elbowGuide.lerp(restElbow,settled);
       if(i===0 && sip>0)elbowGuide.lerp(sipElbowPole,lift);
-      if(grasp && object.grasp!=='tumbler'){
+      if(grasp && (object.grasp==='remote'||object.grasp==='ladle')){
+        // Balance the weight of the upper arm against the knuckle direction.
+        // The forearm turns toward the tool while the wrist stays in line.
+        target.copy(palmAxis).applyQuaternion(objectFrame).negate();
+        restElbow.lerp(target,object.grasp==='ladle'?.58:.48);
+        elbowGuide.lerp(restElbow,object.amount);
+      }else if(grasp && object.grasp!=='tumbler'){
         // Bring the elbow behind the intended palm line. The side bias keeps
         // the flanks clear while maintaining the same object socket.
         target.copy(palmAxis).applyQuaternion(objectFrame).negate();

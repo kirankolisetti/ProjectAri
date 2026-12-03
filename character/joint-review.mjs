@@ -34,12 +34,15 @@ export function createJointSampler(root, skin, rest) {
     const sides=['Right','Left'].map((side,i)=>{
       const bone=n=>points[side+n];
       const [thigh,knee,ankle]=['UpLeg','Leg','Foot'].map(bone);
+      const [shoulder,elbow,hand]=['Arm','ForeArm','Hand'].map(bone);
+      const upperArmTilt=deg(Math.atan2(Math.hypot(elbow[0]-shoulder[0],elbow[2]-shoulder[2]),shoulder[1]-elbow[1]));
       const [heel,ball,toe]=(i?[15281,14912,15680]:[13984,13618,14384]).map(index=>
         skin.getVertexPosition(index,p).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse).toArray());
       const thighForward=tilt(thigh,knee),shinForward=tilt(knee,ankle);
       const solePitch=deg(Math.atan2(ball[1]-heel[1],ball[2]-heel[2]));
       return {thighForward:round(thighForward),kneeFlex:round(thighForward-shinForward),
-        ankleDorsi:round(solePitch-shinForward),elbowFlex:round(fold(bone('Arm'),bone('ForeArm'),bone('Hand'))),
+        ankleDorsi:round(solePitch-shinForward),elbowFlex:round(fold(shoulder,elbow,hand)),
+        upperArmTilt:round(upperArmTilt),elbowOutMm:round((i?1:-1)*(elbow[0]-shoulder[0])*1000),
         heelMm:round(heel[1]*1000),ballMm:round(ball[1]*1000),toeMm:round(toe[1]*1000)};
     });
     return {rotations,points,sides};

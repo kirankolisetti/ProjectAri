@@ -31,11 +31,17 @@ export function createHandling(sim,scene,kit){
   }));
   function drop(p){if(!props.held)return;if(props.held.powerButton)props.held.powerButton.position.y=.0097;returnGrip=props.held;releasedFrame.copy(frameQ);releaseAge=0;from.copy(position);fromQ.copy(rotation);props.release(p);age=0;useTime=-1;}
   function reset(){props.reset();carryTuck=0;placementLift=0;age=0;useTime=-1;returnGrip=null;releaseAge=0;useTarget=null;}
+  function useIssue(player){
+    const o=props.held;
+    if(o?.id==='ladle' && Math.hypot(player.x-pot.x,player.z-pot.z)>.55)return 'Move closer to the open saucepan';
+    if(o?.id==='remote' && roomAt(player.x,player.z).id!=='living')return 'The TV is in the living room';
+    return '';
+  }
   function use(player){
     const o=props.held;
     if(!o?.spec.use||useTime>=0)return;
-    if(o.id==='ladle' && Math.hypot(player.x-pot.x,player.z-pot.z)>.66)return 'Move closer to the open saucepan';
-    if(o.id==='remote' && roomAt(player.x,player.z).id!=='living')return 'The TV is in the living room';
+    const issue=useIssue(player);
+    if(issue)return issue;
     useTarget=o.id==='remote'?screen:o.id==='ladle'?pot:null;
     useTime=0;used=false;
   }
@@ -71,7 +77,7 @@ export function createHandling(sim,scene,kit){
     }
     return null;
   }
-  function prepare(dt,actor,gesture,seated,manualSpeed,approach){
+  function prepare(dt,actor,gesture,seated,manualSpeed,approach,seat){
     const o=props.held||gesture?.a.item||returnGrip;
     if(!o)return null;
     objectGrip.sockets=o.sockets;objectGrip.grasp=o.spec.grasp;frameQ.fromArray(o.spec.frame);objectGrip.press=0;
@@ -102,10 +108,15 @@ export function createHandling(sim,scene,kit){
         if(useTime>=end){useTime=-1;useTarget=null;}
 
       }
-      position.fromArray(o.spec.carry);position.y-=seated*(o.id==='bucket'||o.id==='case'?.14:.32);
+      position.fromArray(o.spec.carry);
+      if(seat && (o.id==='remote'||o.id==='ladle')){
+        // Rest beside the near thigh as the pelvis sinks and moves rearward.
+        bowl.set(-.16,seat.seatHeight-seat.support.compression+.32,.18-.16*seat.support.recline);
+        position.lerp(bowl,seated);
+      }else position.y-=seated*(o.id==='bucket'||o.id==='case'?.14:.32);
       const carry=o.spec.carryEuler;angles.set(carry?.[0]??0,carry?.[1]??0,carry?.[2]??0,'YXZ');
       if(o.id==='remote'){
-        position.z+=.14*motion;position.y+=.17*motion;
+        position.x+=.145*motion;position.z+=(.10-.04*seated)*motion;position.y+=.12*motion;
         objectGrip.press=smooth(useTime,.40,.56)*(1-smooth(useTime,.76,.94));
         o.powerButton.position.y=.0097-.0011*objectGrip.press;
       }
@@ -123,8 +134,8 @@ export function createHandling(sim,scene,kit){
         const descend=smooth(useTime,.43,.67)*(1-smooth(useTime,1.53,1.78));
         const orbit=2*Math.PI*smooth(useTime,.69,1.51);
         const approach=smooth(useTime,0,.41)*(1-smooth(useTime,1.80,2.08));
-        const yaw=actor.root.rotation.y+.10*Math.sin(orbit)*descend;
-        aimQ.setFromEuler(angles.set(1.12+.055*Math.cos(orbit)*descend,yaw,.08*Math.sin(orbit)*descend,'YXZ'));
+        const yaw=actor.root.rotation.y-.32+.10*Math.sin(orbit)*descend;
+        aimQ.setFromEuler(angles.set(1.23+.055*Math.cos(orbit)*descend,yaw,.08*Math.sin(orbit)*descend,'YXZ'));
         bowl.set(pot.x+.032*descend*Math.cos(orbit),pot.y+.069-.117*descend,pot.z+.032*descend*Math.sin(orbit));
         bowl.sub(axis.copy(bowlOffset).applyQuaternion(aimQ));
         position.lerp(bowl,approach);rotation.slerp(aimQ,approach);
@@ -203,5 +214,5 @@ export function createHandling(sim,scene,kit){
       }
     }
   }
-  return {props,picks,prepare,after,reset,drop,use,landing,stance,get bulky(){return props.held?.blocker && age>.87;},get target(){return useTime>=0?useTarget:null;},get using(){return useTime>=0;},get useTime(){return useTime;},screen,pot,get grip(){return objectGrip;}};
+  return {props,picks,prepare,after,reset,drop,use,useIssue,landing,stance,get bulky(){return props.held?.blocker && age>.87;},get target(){return useTime>=0?useTarget:null;},get using(){return useTime>=0;},get useTime(){return useTime;},screen,pot,get grip(){return objectGrip;}};
 }

@@ -23,6 +23,11 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     check(id+' has the intended skin contacts and preserves finger width',{hands,arms,loadBearing,pickupGapMm:pickupGaps.map(n=>+n.toFixed(2)),maxWidthChangePct:+maxWidthChange.toFixed(2)},
       width>84 && arms.every(a=>a.angle<49) && thumb.every(n=>n>.1&&n<10) &&
       loadBearing.every(n=>n===null||n>=(id==='book'?4:3)) && (id!=='bottle'||cap>8) && hands.length===(id==='box'?2:1)&&pickupGaps.length===hands.length&&Math.max(...pickupGaps)<8&&worst<3&&maxWidthChange<6&&widths.every(f=>f.count>0));
+    if(id==='ladle'||id==='remote'){
+      const {upperArmTilt,elbowFlex,elbowOutMm}=qa.joints().sides[0];
+      check(id+' rests with a low elbow and aligned wrist',{upperArmTilt,elbowFlex,elbowOutMm,wristBend:arms[0].angle},
+        upperArmTilt<30 && elbowOutMm<90 && elbowFlex>60 && elbowFlex<115 && arms[0].angle<22);
+    }
   }
   async function release(id){
     const action=snap().action;
@@ -40,6 +45,8 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
       rest.position.every(Number.isFinite)&&rest.height>-.005&&(rest.supported||rest.asleep));
   }
   async function use(id){
+    const television=snap().actions.television;
+    if(document.getElementById('drink').hidden)throw Error('Missing use prompt for '+id);
     tap('KeyF');await until(()=>snap().usingItem,1500,'No use action for '+id);
     const poses=[];
     const hands=await until(()=>{
@@ -51,24 +58,37 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     if(id==='remote'){
       const atKey=poses.filter(p=>p.time>=.55&&p.time<=.76);
       const aim=Math.max(...atKey.map(p=>p.aimDeg)),face=Math.min(...atKey.map(p=>p.faceUp));
-      check('Remote exposes the button face and points at the screen during the press',{aimDeg:+aim.toFixed(2),faceUp:+face.toFixed(3)},
-        atKey.length>0&&aim<7&&face>.80);
+      const wrist=Math.max(...atKey.map(p=>p.arms[0].angle));
+      check('Remote exposes the button face and points at the screen during the press',{aimDeg:+aim.toFixed(2),faceUp:+face.toFixed(3),wrist},
+        atKey.length>0&&aim<7&&face>.80&&wrist<30&&snap().actions.television!==television);
     }
     if(id==='ladle'){
       const stir=poses.filter(p=>p.time>=.69&&p.time<=1.51),offsets=stir.map(p=>p.bowl);
       const radii=offsets.map(([x,,z])=>Math.hypot(x,z));
       const quadrants=new Set(offsets.map(([x,,z])=>(x>=0?2:0)+(z>=0?1:0)));
       const gap=.116-.041-Math.max(...radii);
+      const wrist=Math.max(...stir.map(p=>p.arms[0].angle));
       check('Ladle enters the saucepan and stirs all four quadrants clear of the wall',{samples:stir.length,quadrants:quadrants.size,
-        wallClearanceMm:+(1000*gap).toFixed(1),depthMm:offsets.map(([,y])=>Math.round(-1000*y))},
-        quadrants.size===4&&gap>.010&&radii.every(n=>n>.015)&&offsets.every(([,y])=>y<-.020&&y>-.082));
+        wallClearanceMm:+(1000*gap).toFixed(1),maxWristBendDeg:wrist,depthMm:offsets.map(([,y])=>Math.round(-1000*y))},
+        quadrants.size===4&&gap>.010&&wrist<35&&radii.every(n=>n>.015)&&offsets.every(([,y])=>y<-.020&&y>-.082));
     }
   }
   const initial=snap().items;
   await visit('remote',[[3.05,2.24],[2.55,2.24]]);
   const television=snap().actions.television;await use('remote');
   check('Remote button changes the actual television',{on:snap().actions.television},television!==snap().actions.television);
-  await walk(2.51,2.75);await release('remote');
+  for(const [x,z] of [[2.65,3.49],[1.45,3.53],[1.36,3.21]])await walk(x,z);
+  await interactWith('sofa');await until(()=>snap().seatAmount===1,4500,'Could not sit with the remote');
+  await delay(850);
+  const atRest=qa.joints().sides;
+  await use('remote');await delay(400);
+  const afterPress=qa.joints().sides;
+  check('Seated remote returns to the lap with both elbows bent',
+    {atRest,afterPress},snap().item==='remote'&&snap().seat==='sofa'&&[...atRest,...afterPress].every(a=>
+      a.elbowFlex>55 && a.elbowFlex<110 && a.upperArmTilt<26));
+  tap('KeyE');await until(()=>!snap().seat&&ready(),4000,'Could not stand with the remote');
+  for(const [x,z] of [[1.45,3.53],[2.65,3.49],[2.51,2.75]])await walk(x,z);
+  await release('remote');
   await visit('remote',[[2.55,2.76]]);
   await release('remote');
   await visit('book',[[3.57,2.21],[4.03,2.03]]);await use('book');await release('book');
@@ -95,7 +115,8 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
   await use('bottle');await release('bottle');
   await visit('ladle',[[3.58,8.95],[1.16,8.99]]);await use('ladle');
   await walk(2.12,8.70);tap('KeyF');await delay(180);
-  check('Ladle stays in hand when the saucepan is out of reach',{},snap().item==='ladle'&&!snap().usingItem);
+  check('Ladle stays in hand and the stir prompt clears beyond the saucepan',{},
+    snap().item==='ladle'&&!snap().usingItem&&document.getElementById('drink').hidden);
   await release('ladle');
   tap('Escape');await delay(100);document.getElementById('reset').click();await delay(650);
   const after=snap(), drift=Object.entries(initial).map(([id,position])=>Math.hypot(...after.items[id].map((v,i)=>v-position[i])));

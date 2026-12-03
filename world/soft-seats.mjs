@@ -31,7 +31,9 @@ export function createSeatSupport(kind) {
     // Two posterior bearing areas broaden into a shallower thigh impression.
     const side=Math.max(0,Math.abs(Math.abs(lateral)-.082)-.042)/.123;
     const radial=Math.max(0,Math.abs(forward)-.055)/(forward>0?.173:.153);
-    const thigh=sofa?.33*Math.exp(-((forward-.218)**2/.008+side**2)):0;
+    // On the sofa the relaxed thighs fan apart toward the front cushion seam.
+    const thighSide=(Math.abs(lateral)-.14)/.12;
+    const thigh=sofa?.55*Math.exp(-((forward-.218)**2/.008+thighSide**2)):0;
     return Math.exp(-.64*(side**2+radial**2))+thigh;
   }
   function pressureAt(x,z) { return depth*load*T.MathUtils.lerp(footprint(x,z,true),footprint(x,z,false),back); }

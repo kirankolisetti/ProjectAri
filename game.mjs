@@ -336,7 +336,7 @@ function move(dt,pad){
   ari.root.position.set(xx,y,zz);ari.root.rotation.y=bodyYaw
   ari.getHandPosition(actingPalm,gesture?.leftHand)
   const gripAmount=gesture?.gripSide ? reachAmount*(gesture.applied?1:1-T.MathUtils.smoothstep(actingPalm.distanceTo(reach),.035,.095)) : 0
-  let objectGrip=handling.prepare(dt,ari,gesture,seatAmount,p.speed,task?.a)
+  let objectGrip=handling.prepare(dt,ari,gesture,seatAmount,p.speed,task?.a,seat)
   const takingCup=gesture?.a.kind==='cup'&&!gesture.applied
   if(takingCup){
     cupPick.position.copy(sim.tumbler)
@@ -357,8 +357,15 @@ function move(dt,pad){
     ari.root.getWorldQuaternion(carryRotation);carryRotation.slerpQuaternions(cupLatchRotation,carryRotation,t)
   }
   const handleTurn=gesture?.startInverse ? gesture.a.control.orientation(fixtureDelta).multiply(gesture.startInverse) : null
+  let lookYaw=firstPerson?angleDiff(bodyYaw,yaw+Math.PI):0,lookPitch=firstPerson?pitch:0
+  if(handling.target && !firstPerson){
+    const eye=ari.getEyePosition(actingPalm),target=handling.target
+    const dx=target.x-eye.x,dz=target.z-eye.z
+    lookYaw=angleDiff(bodyYaw,Math.atan2(dx,dz))
+    lookPitch=Math.atan2(eye.y-target.y,Math.hypot(dx,dz))
+  }
   ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
-    lookYaw:firstPerson?angleDiff(bodyYaw,yaw+Math.PI):0,lookPitch:firstPerson?pitch:0,
+    lookYaw,lookPitch,
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
   ari.getHandPosition(pHand)
@@ -436,7 +443,7 @@ function move(dt,pad){
   candidate=!task && !gesture && !seat && sipTime===null && !handling.using ? nearest():null
   ui.prompt(seat&&!standingUp&&sipTime===null?'Stand up':candidate?label(candidate):'')
   const useLabel=sim.tumbler.held?'Drink':handling.props.held?.spec.use
-  ui.drinkPrompt(Boolean(useLabel && !task && !gesture && sipTime===null && !handling.using && (!seat||seatAmount===1&&!standingUp)),useLabel)
+  ui.drinkPrompt(Boolean(useLabel && !task && !gesture && sipTime===null && !handling.using && !handling.useIssue(p) && (!seat||seatAmount===1&&!standingUp)),useLabel)
 }
 // Try an offset shoulder angle when a wall or high chair blocks the requested view.
 // The input heading stays fixed so movement remains predictable at a doorway.
