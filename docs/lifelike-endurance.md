@@ -26,7 +26,7 @@ Holding forward in the earlier player could produce two identical screen positio
 | Largest frame-to-frame change in vertical eye speed at foot contact, 60 Hz straight walk | 0.441 m/s | 0.107 m/s |
 | Lowest speed near the first and second kitchen approach corners, respectively | 0.08 and 0.03 m/s | 1.32 and 0.91 m/s |
 
-The corner comparison replays the earlier desktop inputs and follows the same route with the revised driver at 60 Hz. Both reached the kitchen tumbler and stopped for pickup. The full source suite, 98 packaged WebGL checks and six workload blocks at 30, 60, 120 Hz and variable timing passed. A timed run with variable frame intervals completed five simulated warm-up minutes and 60 simulated scored minutes with zero failed or missing scored actions. The desktop measurements below precede these changes.
+The corner comparison replays the earlier desktop inputs and follows the same route with the revised driver at 60 Hz. Both reached the kitchen tumbler and stopped for pickup. The full source suite, 98 packaged WebGL checks and six workload blocks at 30, 60, 120 Hz and variable timing passed. A timed run with variable frame intervals completed five simulated warm-up minutes and 60 simulated scored minutes with zero failed or missing scored actions. In the first desktop warm-up, the connected controller supplied movement and camera input alongside the scripted keys. A desktop input capture recorded full deflection on both sticks. The keyboard-driven endurance page now ignores the live gamepad. Ordinary play still accepts controller movement, camera and buttons. The earlier foreground timings below precede these changes.
 
 [Watch the four-second route comparison at normal speed](evidence/continuous-walking.mp4)
 

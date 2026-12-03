@@ -12,6 +12,7 @@ export function comparePacing(a,b) {
   return {p95:b.p95<=1.10*a.p95,p99:b.p99<=1.20*a.p99,late:b.lateFraction<=a.lateFraction+.01};
 }
 export function startEndurance(mode){
+  document.documentElement.dataset.endurance=mode;
   const blocks=mode==='endurance-baseline'?1:6;
   const panel=document.getElementById('qa-panel'),status=document.getElementById('qa-status');
   panel.querySelectorAll('a').forEach(a=>a.hidden=true);

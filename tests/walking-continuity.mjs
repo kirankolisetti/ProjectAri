@@ -65,6 +65,11 @@ reset();
 // The opening trip rounds two corners before the first kitchen pickup. Both
 // are transit points, while the hand interaction needs a stationary approach.
 const corners = [[3.15,5.65],[3.16,6.43]];
+// The desktop capture included an active controller sending full stick input
+// while the automated driver held WASD. Exercise that same combination.
+document.documentElement.dataset.endurance='endurance';
+const pad={connected:true,axes:[.25,-1,1,0],buttons:Array.from({length:16},()=>({pressed:false}))};
+Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
 const speeds = corners.map(()=>[]);
 let elapsed = 0, atPickup = false;
 const route = enduranceRoute({

@@ -112,7 +112,10 @@ canvas.addEventListener('webglcontextlost',event=>{
   event.preventDefault();releaseInputs();state='lost';ui.fail('The graphics context was interrupted. Reload to return to the apartment.')
 })
 function padInput(dt){
-  const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p&&p.connected)
+  // The endurance route supplies keyboard input. A gamepad used elsewhere on
+  // the desktop can still send both sticks and buttons to the visible tab.
+  const pad=!document.documentElement.dataset.endurance &&
+    Array.from(navigator.getGamepads?.()||[]).find(p=>p&&p.connected)
   if(!pad){downButtons=[];return {x:0,z:0,run:false}}
   const buttons=pad.buttons.map(b=>b.pressed),press=i=>buttons[i]&&!downButtons[i]
   if(!document.querySelector('dialog[open]')){
