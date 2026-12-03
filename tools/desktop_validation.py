@@ -192,7 +192,11 @@ def main():
     parser.add_argument('--port', type=int, default=48732)
     parser.add_argument('--check', action='store_true', help='Verify all input hashes and exit')
     parser.add_argument('--blender-only', action='store_true', help='Run the Blender review without starting another server')
-    parser.add_argument('--foreground', action='store_true', help='Open both timed Chrome runs and save their progress and results')
+    timed = parser.add_mutually_exclusive_group()
+    timed.add_argument('--foreground', dest='foreground', action='store_const', const='pair',
+                       help='Open both timed Chrome runs and save their progress and results')
+    timed.add_argument('--foreground-candidate', dest='foreground', action='store_const', const='candidate',
+                       help='Run the five-minute warm-up and 60-minute candidate in Chrome')
     parser.add_argument('--no-open', action='store_true', help='Print the URL without opening Chrome')
     args = parser.parse_args()
     root = args.evidence.resolve()
@@ -216,6 +220,8 @@ def main():
     url = f'http://127.0.0.1:{server.server_port}/'
     if args.foreground:
         url += '?run=foreground'
+        if args.foreground == 'candidate':
+            url += '&build=candidate'
     save_json(results/'session.json', {'url':url,'candidate':source['candidate'],'results':str(results)})
     print(f'Desktop check {url}\nResults {results}\nKeep this Terminal window open. Control-C stops the server.', flush=True)
     worker = None
