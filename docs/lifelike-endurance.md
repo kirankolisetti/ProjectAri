@@ -10,10 +10,25 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Regression suites | Pass | Source suites including 30/60/120 Hz and seeded frame variation. Four packaged tours on native ANGLE/SwiftShader passed 26 apartment, 20 posture, 43 handling and 9 tumbler checks. |
 | Simulated endurance | Pass | Five simulated minutes of warm-up followed by 3,600 simulated seconds, one continuous instance, seed 108, six checkpoints and zero failed scored actions. At each native checkpoint there were 146 physics bodies, seven household props, 242 geometries, 46 textures and 57 programs. The final native run took 267.6 seconds of host time and issued 1,766 sampled game draws. The follow camera returned to its initial heading within 0.90° at every checkpoint. |
 | Desktop Chrome access | Pass | The Mac launcher served the verified standalone QA file on loopback. Visible, focused Chrome 158 used ANGLE Metal on an Apple M1 Max. Ari rendered with 52 bones, walked 0.294 m, paused and resumed. |
-| Foreground Chrome endurance | Incomplete | The longest walking-fix attempt completed 1,904.59 of 3,600 scored seconds and three ten-minute checkpoints before Chrome lost focus. Eight seated sips, three ladle stirs, three remote presses, three loaded doorway crossings and three bed transfers completed. No gameplay failure was recorded. The closing block remains unmeasured. |
+| Foreground Chrome endurance | Incomplete | Before the continuous-walking changes, Chrome completed 3,360.63 of 3,600 scored seconds and five ten-minute checkpoints. The window lost focus in block six. The revised walk has completed the hour on a simulated clock. |
 | Export parity | Pass in glTF replay | The five existing clips and the recorded gameplay sequence cover 1,410 samples of all 52 joints and six facial weights. Maximum world-space replay errors were 0.035 mm and 0.0051°. |
 | Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
 | Blender playback | Pass | Desktop Blender 4.0.1 evaluated all six imported actions. The corrected review selected the face mesh `Skin.001` and compared all 52 joint positions and six facial weights on each of the 817 frames of the 27.2 s tumbler sequence. Maximum errors were 0.04211 mm in joint position and 0.00007876 in facial weight, within the respective 0.1 mm and 0.0001 limits. |
+
+## Continuous walking
+
+Holding forward in the earlier player could produce two identical screen positions when the display refreshed between 120 Hz physics ticks. The character and follow camera now draw between consecutive collision-resolved positions. The pelvis also eases into each change of supporting foot, reducing the jolt transmitted to the head. The endurance driver keeps steering through ordinary route bends and brakes for the actual interaction.
+
+| Walking measurement | Earlier player | Revised player |
+| --- | ---: | ---: |
+| Repeated root positions across 138 cruising frames, forward held at 144 Hz | 23 | 0 |
+| Mean absolute error in visible forward speed, both character and follow camera, at 144 Hz | 0.477 m/s | Below 0.001 m/s |
+| Largest frame-to-frame change in vertical eye speed at foot contact, 60 Hz straight walk | 0.441 m/s | 0.107 m/s |
+| Lowest speed near the first and second kitchen approach corners, respectively | 0.08 and 0.03 m/s | 1.32 and 0.91 m/s |
+
+The corner comparison replays the earlier desktop inputs and follows the same route with the revised driver at 60 Hz. Both reached the kitchen tumbler and stopped for pickup. The full source suite, 98 packaged WebGL checks and six workload blocks at 30, 60, 120 Hz and variable timing passed. A timed run with variable frame intervals completed five simulated warm-up minutes and 60 simulated scored minutes with zero failed or missing scored actions. The desktop measurements below precede these changes.
+
+[Watch the four-second route comparison at normal speed](evidence/continuous-walking.mp4)
 
 ## Walking head shake
 
@@ -40,8 +55,13 @@ Desktop Chrome 158 ran player `ec31ac105468bfba69da6c408528c1e59494ed6a` on Appl
 | 11:14:59 a.m. | 300.01 s | 276.16 s | Placed TV remote on its support | Window lost focus at 11:24:35 a.m. |
 | 11:56:41 a.m. | 300.02 s | 501.78 s | Released paperback after the loaded bedroom crossing and bed transfer | Window lost focus at 12:10:03 p.m. |
 | 1:19:04 p.m. | 300.02 s | 1,904.59 s | Completed the fourth counterclockwise cup route and set the tumbler on the dining table | Window lost focus at 1:55:49 p.m. |
+| 2:05:31 p.m. | 300.02 s | 796.29 s | Completed the interruption recovery in block two | Window lost focus at 2:23:47 p.m. |
+| 2:27:20 p.m. | 300.02 s | 106.54 s | Completed the counterclockwise cup route in block one | Window lost focus at 2:34:06 p.m. |
+| 2:34:13 p.m. | 300.01 s | 3,360.63 s | Operated the shower in block six | Window lost focus at 3:35:14 p.m. |
 
-The 1:19 p.m. run completed four clockwise and four counterclockwise routes, each with a seated sip and rise. It completed three interruption recoveries, three ladle stirs, three TV remote presses, three loaded bedroom door crossings, three bed transfers and two case pickups. During the fourth block, Chrome lost focus after Ari finished the second cup route. Six additional attempts lost focus in warm-up and contributed zero scored time.
+The 2:34 p.m. run completed five ten-minute checkpoints with P95 callback intervals of 17.3, 17.7, 17.7, 18.2 and 18.2 ms. The only recorded failure was loss of focus. [Five-checkpoint measurements and raw run hash](evidence/foreground-2026-12-03-1434.json)
+
+The 1:19 p.m. run completed four clockwise and four counterclockwise routes, each with a seated sip and rise. It completed three interruption recoveries, three ladle stirs, three TV remote presses, three loaded bedroom door crossings, three bed transfers and two case pickups. During the fourth block, Chrome lost focus after Ari finished the second cup route. 7 other attempts in this session ended during warm-up and contributed zero scored time.
 
 | Scored minutes | Callbacks | Median | P95 | P99 | Longest | Callbacks over 25 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

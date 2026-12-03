@@ -11,6 +11,7 @@ function run(script, args=[], env={}) {
 }
 
 run('tests/physics.mjs');
+run('tests/walking-continuity.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
 run('tests/biomechanics.mjs');

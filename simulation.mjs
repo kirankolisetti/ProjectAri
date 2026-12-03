@@ -89,6 +89,7 @@ export class ApartmentSimulation {
     this.movingBoxes = new Map();
     this.timeBank = 0;
     this.player = {};
+    this.previousPlayer = {x: 0, z: 0};
     this.placePlayer(start);
     this.tumbler = null;
     this.cupBody = null;
@@ -106,6 +107,8 @@ export class ApartmentSimulation {
 
   placePlayer({ x, y = 0, z }) {
     this.timeBank = 0;
+    this.previousPlayer.x = x;
+    this.previousPlayer.z = z;
     Object.assign(this.player, {
       x, y, z, vx: 0, vy: 0, vz: 0, speed: 0, grounded: y <= EPSILON,
       radius: RADIUS, height: HEIGHT
@@ -294,7 +297,18 @@ export class ApartmentSimulation {
     return this.player;
   }
 
+  // Draw between the last two collision-resolved positions. A display frame may
+  // contain zero, one or several physics ticks, even during a steady walk.
+  samplePlayerXZ(out) {
+    const alpha = clamp(this.timeBank / DT, 0, 1);
+    out.x = this.previousPlayer.x + (this.player.x - this.previousPlayer.x) * alpha;
+    out.z = this.previousPlayer.z + (this.player.z - this.previousPlayer.z) * alpha;
+    return out;
+  }
+
   step(input) {
+    this.previousPlayer.x = this.player.x;
+    this.previousPlayer.z = this.player.z;
     for (const box of this.boxes) this.syncBox(box);
     // Drive hinges at the same rate as the loose prop. A kinematic body with
     // surface velocity can wake, tip and push a sleeping cup on contact.

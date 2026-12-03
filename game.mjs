@@ -24,7 +24,7 @@ let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
 const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
-const eyeForAttention=new T.Vector3()
+const eyeForAttention=new T.Vector3(),renderedPlayer={x:0,z:0}
 let attendedId=null
 let riseMeasurement=null
 let lastCupContact=null, lastFixtureContact=null
@@ -320,7 +320,8 @@ function move(dt,pad){
     face(task ? travelYaw : bodyYaw+damp(0,angleDiff(bodyYaw,travelYaw),8,dt),dt)
   }
   else if(manual&&handling.bulky)face(Math.atan2(dx,dz),dt)
-  let y=damp(ari.root.position.y,ari.state.groundMid??p.y,12,dt),xx=p.x,zz=p.z,riseLoad=0
+  sim.samplePlayerXZ(renderedPlayer)
+  let y=damp(ari.root.position.y,ari.state.groundMid??p.y,12,dt),xx=renderedPlayer.x,zz=renderedPlayer.z,riseLoad=0
   if(seat){
     // Finish the pivot and its last footfall before moving weight onto furniture.
     if(Math.abs(angleDiff(bodyYaw,seat.seat.yaw))<.015)seatAlignedTime+=dt
@@ -333,7 +334,7 @@ function move(dt,pad){
       seatAmount=clamp(seatAmount+dt*(standingUp?-.98:1.17),0,1)
     if(standingUp && prepareRise && seatAmount<1 && riseMeasurement?.lift===null)riseMeasurement.lift=clock;
     const t=seatAmount*seatAmount*(3-2*seatAmount)
-    xx=T.MathUtils.lerp(p.x,seat.seat.x,t);zz=T.MathUtils.lerp(p.z,seat.seat.z,t)
+    xx=T.MathUtils.lerp(xx,seat.seat.x,t);zz=T.MathUtils.lerp(zz,seat.seat.z,t)
     if(standingUp&&seatAmount===0){seat=null;standingUp=false}
   }
   for(const a of supports)a.support.advance(dt,seat===a?seatAmount:0,seat===a?riseLoad:0);

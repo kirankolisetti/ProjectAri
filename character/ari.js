@@ -390,7 +390,9 @@ function createMotion(root, skin) {
     // The stance knee reopens as the body passes the planted foot. Running
     // instead compresses after strike and reaches its apex near flight.
     const halfPhase=state.phase%0.5;
-    const stanceRise=.032*Math.sin(2*Math.PI*halfPhase)**.85*smoothstep(speed,.84,1.25);
+    // Ease vertical velocity to zero when support passes to the other foot.
+    const stanceWave=Math.sin(2*Math.PI*halfPhase);
+    const stanceRise=.032*(.09+.91*stanceWave*stanceWave)**.425*smoothstep(speed,.84,1.25);
     const runHip=scale*(.975-.017*Math.cos(2*(p-.14*tau)));
     const walkingHip=lerp(walkBase+stanceRise,runHip,jog);
     const uprightHip = lerp(standingHip,walkingHip,moving) + breath*.0015;

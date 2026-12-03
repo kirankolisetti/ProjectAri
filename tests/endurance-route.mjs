@@ -22,10 +22,22 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
   function* wait(seconds) {const end=now()+seconds;while(now()+1e-7<end)yield;}
   function* windowAt(time) {if(timed && now()<time)yield* wait(time-now());}
   function* walk(...waypoints) {
-    for(const [x,z] of waypoints) {
-      const start=now();
-      const origin=snap().player,legX=x-origin.x,legZ=z-origin.z,length=Math.hypot(legX,legZ);
-      try {
+    const held=new Set();
+    function steer(key,drive,cross){
+      // Keep a diagonal key down through small heading corrections. Reversing
+      // or passing the destination still releases it immediately.
+      const threshold=Math.max(.033,Math.abs(cross)*(held.has(key) ? .29 : .53));
+      const on=drive>threshold;
+      if(on!==held.has(key)){
+        if(on)held.add(key);else held.delete(key);
+        io.key(key,on);
+      }
+    }
+    try {
+      for(const [index,[x,z]] of waypoints.entries()) {
+        const final=index===waypoints.length-1;
+        const start=now(), origin=snap().player;
+        const legX=x-origin.x,legZ=z-origin.z,length=Math.hypot(legX,legZ);
         while(true) {
           const p=snap().player,dx=x-p.x,dz=z-p.z;
           if(circle){
@@ -33,23 +45,22 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
             const angle=Math.atan2(p.z-2.41,p.x-1.98);
             circle.travel+=Math.atan2(Math.sin(angle-circle.last),Math.cos(angle-circle.last));circle.last=angle;
           }
-          if(Math.hypot(dx,dz)<.084 && p.speed<.14)break;
+          const distance=Math.hypot(dx,dz);
+          if(final ? distance<.084 && p.speed<.14 : distance<.18)break;
           if(now()-start>9)throw Error('Path to '+x+','+z+' blocked at '+p.x.toFixed(3)+','+p.z.toFixed(3));
-          // Steer towards a short look-ahead on this leg. Driving both keys at
-          // full strength for a tiny sideways component can cut across props.
           const along=length ? ((p.x-origin.x)*legX+(p.z-origin.z)*legZ)/length : 0;
           const fraction=length ? Math.min(1,(Math.max(0,along)+.40)/length) : 1;
-          const sx=origin.x+fraction*legX-p.x-Math.sign(p.vx)*p.vx*p.vx/17;
-          const sz=origin.z+fraction*legZ-p.z-Math.sign(p.vz)*p.vz*p.vz/17;
+          // Brake for the interaction, but carry speed through the route bends.
+          const sx=origin.x+fraction*legX-p.x-(final?p.vx*Math.abs(p.vx)/17:0);
+          const sz=origin.z+fraction*legZ-p.z-(final?p.vz*Math.abs(p.vz)/17:0);
           const forward=-sx*Math.sin(heading)-sz*Math.cos(heading);
           const right=sx*Math.cos(heading)-sz*Math.sin(heading);
-          const forwardThreshold=Math.max(.033,Math.abs(right)*Math.tan(Math.PI/8));
-          const sideThreshold=Math.max(.033,Math.abs(forward)*Math.tan(Math.PI/8));
-          for(const [key,on] of [['KeyW',forward>forwardThreshold],['KeyS',forward<-forwardThreshold],['KeyD',right>sideThreshold],['KeyA',right<-sideThreshold]]) io.key(key,on);
+          steer('KeyW',forward,right);steer('KeyS',-forward,right);
+          steer('KeyD',right,forward);steer('KeyA',-right,forward);
           yield;
         }
-      } finally { for(const key of ['KeyW','KeyS','KeyD','KeyA'])io.key(key,false); }
-    }
+      }
+    } finally { for(const key of held)io.key(key,false); }
   }
   function* select(id) {
     yield* wait(.06);
