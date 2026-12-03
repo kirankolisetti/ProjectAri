@@ -198,6 +198,21 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
     yield* toggle('shower');yield* walk([8.37,5.51]);yield* toggle('shower');yield* walk([7.45,5.58]);require(snap().player.y<.015,'Shower descent missed');
     yield* walk([5.75,5.55],[4.42,5.55],opening);
   }
+  function* alignCamera(desired){
+    // First person inherits the body yaw. Restore the original orbit through
+    // the game's arrow control and measure elapsed simulation time, including
+    // any clamped frame, to keep subsequent input in that same coordinate frame.
+    const prior=heading,delta=Math.atan2(Math.sin(desired-prior),Math.cos(desired-prior));
+    if(Math.abs(delta)>.016){
+      const code=delta>0?'ArrowLeft':'ArrowRight',began=qa.pose().time;
+      io.key(code,true);
+      try{
+        while((qa.pose().time-began)*1.88<Math.max(0,Math.abs(delta)-.012))yield;
+      }finally{io.key(code,false);}
+      heading=prior+Math.sign(delta)*(qa.pose().time-began)*1.88;
+    }
+    return Math.atan2(Math.sin(heading-desired),Math.cos(heading-desired));
+  }
   function* loadedBed() {
     yield* walk([2.68,4.43],dining);yield* pickup('tumbler');
     mark('loaded doorway','attempt',block);yield* walk(hall,bedDoor);yield* toggle('bed-door');yield* walk(bedDoor);yield* toggle('bed-door');
@@ -212,10 +227,13 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
   function* rotated(id) {
     const home=snap().items[id];
     const routes={
-      book:[hall,[3.57,2.21],[4.03,2.03]], box:[hall,bedDoor,[5.84,3.35],[7.72,3.02]],
+      book:[hall,[3.57,2.21],[4.03,2.03]], box:[hall,[4.03,3.35],bedDoor,[4.76,3.35],[5.25,3.35],[5.84,3.35],[7.72,3.02]],
       case:[hall,bedDoor,[5.84,3.35],[6.65,4.02],[8.45,4.02],[8.52,3.28],[8.37,2.56],[8.65,1.72]],
       bucket:[[4.42,5.55],[5.80,5.55],[7.78,5.58],[8.81,5.65]],
       bottle:[[3.66,6.44],[3.66,7.33],[3.97,7.35]]};
+    // Use cardinal controls to take the two-handed, collidable carton straight
+    // through the narrow opening in both directions.
+    if(id==='box')yield* alignCamera(0);
     const route=routes[id];yield* walk(...route);
     if(id==='book'&&home[1]<.3)yield* approachLoose('book');
     try{yield* pickup(id);}
@@ -258,6 +276,9 @@ export function* enduranceRoute(io, {blocks=6, warmup=300, timed=true, heroOnly=
     yield* windowAt(at+520);
     yield* walk(...kitchenRoute,kitchen);yield* pickup('tumbler');yield* walk(...[...kitchenRoute].reverse(),opening,[2.68,4.43],dining);yield* release('tumbler',true);
     yield* walk([2.70,4.43],opening);
+    const cameraError=yield* alignCamera(.45);
+    mark('monitoring view','event',block,{headingErrorDeg:cameraError*180/Math.PI});
+    require(Math.abs(cameraError)<.06,'Checkpoint camera missed its starting heading');
     require(!snap().held&&!snap().item&&!snap().seat&&ready()&&snap().player.speed<.15,'Checkpoint state');
     if(timed)require(now()<=at+600.1,'Block exceeded 10 minutes');
     yield* windowAt(at+600);mark('quiet checkpoint','complete',block);
