@@ -9,9 +9,11 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Rendered comparison | Pass for sampled gameplay | Matched four-view, 15 fps private films at normal and half speed show the early gaze, sofa transfer, cup at the lip and ladle set-down. At 3.75 s the player requested the cup. Across 30 Hz pose samples the fitted downward-eye shape first crossed 0.20 at +217 ms on baseline and +17 ms on candidate. This measures a blendshape threshold. |
 | Regression suites | Pass | Source suites including 30/60/120 Hz and seeded frame variation. Four packaged tours on native ANGLE/SwiftShader passed 26 apartment, 20 posture, 43 handling and 9 tumbler checks. |
 | Simulated endurance | Pass | Five simulated minutes of warm-up followed by 3,600 simulated seconds, one continuous instance, seed 108, six checkpoints and zero failed scored actions. At each native checkpoint there were 146 physics bodies, seven household props, 242 geometries, 46 textures and 57 programs. The final native run took 267.6 seconds of host time and issued 1,766 sampled game draws. The follow camera returned to its initial heading within 0.90° at every checkpoint. |
-| Foreground Chrome reliability, memory and pacing | Blocked | File navigation was denied by the browser interface. The local server received `EPERM` binding to 127.0.0.1. Zero qualifying foreground minutes were recorded. P95, P99, late-frame fraction and desktop heap trend are pending. |
+| Desktop Chrome access | Pass | The Mac launcher served the verified standalone QA file on loopback. Visible, focused Chrome 158 used ANGLE Metal on an Apple M1 Max. Ari rendered with 52 bones, walked 0.294 m, paused and resumed. |
+| Foreground Chrome reliability, memory and pacing | Pending | The short access test recorded zero scored endurance minutes. The matched 10-minute baseline and 60-minute candidate are available from the launcher. Desktop P95, P99, late-frame fraction and heap trend await those runs. |
 | Export parity | Pass in glTF replay | The five existing clips and the recorded gameplay sequence cover 1,410 samples of all 52 joints and six facial weights. Maximum world-space replay errors were 0.035 mm and 0.0051°. |
-| Blender inspection | Blocked | Blender 4.0.1 exited 139 during Metal initialization before running the import script. Direct inspection of the GLB confirmed hierarchy, weights and bind scale. The rendered films show the existing skin. |
+| Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
+| Blender playback | Recheck pending | The initial desktop review reached all six actions, then stopped on an empty parent named `Skin`. The review now resolves the face by its armature and facial shape keys. The Blender-only launcher records bone positions and morph errors across the capture. |
 
 ## What changed in the player
 
@@ -35,6 +37,18 @@ python3 tools/endurance_build.py /path/to/baseline/ProjectAri-Browser-Test.html 
 Open `Baseline-Endurance.html` and then `Candidate-Endurance.html` in desktop Chrome. Enter the apartment in each page. Keep one run visible and focused until the JSON download. Both pages warm up for five minutes. The baseline then measures ten minutes and the candidate measures sixty. Each records normal control events, focus loss, context loss, actual simulation time, frame-interval percentiles, memory where available and quiet checkpoints. A stall or clock discontinuity over five seconds stops scoring. Use `node tools/compare_endurance.mjs BASELINE.json CANDIDATE.json` on the two downloads. The comparison checks matching presentation and completed workloads before reporting the 110% P95, 120% P99 and +1 percentage point late-frame budgets.
 
 For independent Blender playback, run `blender -b --factory-startup --python-exit-code 1 -P tools/review_blender.py -- motion.glb hero-poses.json blender-review.json`. The review script checks the six imported actions and the captured hero joints and facial weights.
+
+### Start the desktop validation page
+
+From a regular macOS Terminal in the checkout, run the following command with the private evidence directory containing `Run-manifest.json`.
+
+```sh
+python3 tools/desktop_validation.py /absolute/path/to/private/evidence
+```
+
+The launcher checks the SHA-256 of the player, the QA and endurance pages, the six-motion GLB and the recorded poses. It serves the packaged pages on the Mac's loopback address, opens Chrome, and runs the installed Blender in the background. Chrome tests the game through its ordinary controls. The terminal prints the URL and a fresh result directory with `chrome.json`, `blender-status.json`, and the Blender log and measurements. Leave that terminal open to use the player or the endurance pages. Control-C stops the server.
+
+Use `--blender-only` to repeat the motion review independently, `--blender /path/to/Blender` for another installed executable, or `--check` to verify the input files.
 
 ## Interpreting the motion
 

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ari · Desktop validation</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ec;color:#223532;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1300px;margin:auto;padding:1rem 1.5rem}h1{font-size:1.6rem;margin:.2rem 0 .5rem}p{margin:.3rem 0}
+iframe{display:block;width:100%;height:65vh;min-height:300px;border:1px solid #8a9b96;border-radius:6px;background:#172523;margin:.8rem 0}
+nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}a{color:#075d50}button{font:inherit;color:#fff;background:#215e4d;border:0;border-radius:5px;padding:.35rem .8rem;cursor:pointer}
+</style></head><body><main><h1>Project Ari desktop validation</h1>
+<p id="chrome" role="status">Checking the packaged apartment in Chrome. Keep this tab in front.</p>
+<p id="blender" role="status">Checking Blender playback.</p>
+<iframe id="game" title="Packaged apartment checks"></iframe>
+<nav><button id="retry" type="button">Run Chrome check again</button><a href="/play">Play apartment</a><a href="/baseline">10-minute baseline</a><a href="/candidate">60-minute candidate</a></nav>
+</main><script>
+const view = document.getElementById('game');
+const chromeStatus = document.getElementById('chrome');
+let generation = 0;
+function run() {
+  const id = ++generation;
+  const started = performance.now();
+  chromeStatus.textContent = 'Checking the packaged apartment in Chrome. Keep this tab in front.';
+  view.src = '/qa?access=' + id;
+  async function poll() {
+    if (id !== generation) return;
+    const doc = view.contentDocument;
+    const smoke = view.contentWindow?.projectAriSmoke;
+    if ((!smoke || smoke.status === 'running') && performance.now()-started < 150000) {
+      setTimeout(poll, 250);return;
+    }
+    const gl = doc?.getElementById('view')?.getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
+    const brands = navigator.userAgentData?.brands || [];
+    const macChrome = /Mac/.test(navigator.platform) && (brands.some(b=>b.brand==='Google Chrome') ||
+      (!brands.length && /Chrome\//.test(navigator.userAgent) && !/Edg\/|OPR\//.test(navigator.userAgent)));
+    const report = {at:new Date().toISOString(),macChrome,webgl2:Boolean(gl),renderer,
+      visible: document.visibilityState === 'visible',focused:document.hasFocus(),userAgent:navigator.userAgent,
+      viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,elapsedMs:Math.round(performance.now()-started),
+      smoke:smoke || {status:'timeout',message:'The packaged QA did not finish.',checks:[]}};
+    try {
+      const response = await fetch('/chrome-result', {method:'POST',headers:{'Content-Type':'application/json','X-Ari-Check':'__CHECK_TOKEN__'},body:JSON.stringify(report)});
+      if (!response.ok) throw Error('Could not save the local result ('+response.status+').');
+      const result = await response.json();
+      const detail = report.smoke.message || (!report.visible || !report.focused ? 'Bring Chrome to the foreground and run the check again.' :
+        !macChrome ? 'Open in macOS Google Chrome.' : !renderer ? 'A hardware renderer could not be identified.' : renderer);
+      chromeStatus.textContent = result.status === 'passed' ? 'Chrome passed · '+renderer+' · Ari loaded, walked, paused and resumed.' : 'Chrome check failed · '+detail;
+    } catch (error) { chromeStatus.textContent = error.message; }
+  }
+  view.addEventListener('load',poll,{once:true});
+}
+async function checkBlender(){
+  const status=document.getElementById('blender');
+  try{
+    const response=await fetch('/blender-status');if(!response.ok)throw Error('Unable to read Blender status.');
+    const record=await response.json();status.textContent=record.status==='passed'?'Blender '+record.blender+' passed the six-motion playback check.':
+      record.status==='failed'?'Blender check failed · '+record.error:'Blender is importing and evaluating Ari’s six motions.';
+    if(!['passed','failed'].includes(record.status))setTimeout(checkBlender,1500);
+  }catch(error){status.textContent=error.message;}
+}
+document.getElementById('retry').onclick=run;
+run();checkBlender();
+</script></body></html>
