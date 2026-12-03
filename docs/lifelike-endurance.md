@@ -10,7 +10,7 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Regression suites | Pass | Source suites including 30/60/120 Hz and seeded frame variation. Four packaged tours on native ANGLE/SwiftShader passed 26 apartment, 20 posture, 43 handling and 9 tumbler checks. |
 | Simulated endurance | Pass | Five simulated minutes of warm-up followed by 3,600 simulated seconds, one continuous instance, seed 108, six checkpoints and zero failed scored actions. At each native checkpoint there were 146 physics bodies, seven household props, 242 geometries, 46 textures and 57 programs. The final native run took 267.6 seconds of host time and issued 1,766 sampled game draws. The follow camera returned to its initial heading within 0.90° at every checkpoint. |
 | Desktop Chrome access | Pass | The Mac launcher served the verified standalone QA file on loopback. Visible, focused Chrome 158 used ANGLE Metal on an Apple M1 Max. Ari rendered with 52 bones, walked 0.294 m, paused and resumed. |
-| Foreground Chrome endurance | Incomplete | On the walking-fix build, Chrome completed 300.01 s of warm-up and 276.16 of 3,600 scored seconds before losing focus. Both sofa sips, the ladle stir and the remote press completed. No ten-minute checkpoint was reached. Earlier builds and their callback measurements appear below. |
+| Foreground Chrome endurance | Incomplete | The longest walking-fix attempt completed 300.02 s of warm-up and 501.78 of 3,600 scored seconds. Both sofa sips, ladle stirring, remote use, the loaded doorway, bed transfer and paperback pickup completed before Chrome lost focus. Neither scored attempt reached a ten-minute checkpoint. |
 | Export parity | Pass in glTF replay | The five existing clips and the recorded gameplay sequence cover 1,410 samples of all 52 joints and six facial weights. Maximum world-space replay errors were 0.035 mm and 0.0051°. |
 | Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
 | Blender playback | Pass | Desktop Blender 4.0.1 evaluated all six imported actions. The corrected review selected the face mesh `Skin.001` and compared all 52 joint positions and six facial weights on each of the 817 frames of the 27.2 s tumbler sequence. Maximum errors were 0.04211 mm in joint position and 0.00007876 in facial weight, within the respective 0.1 mm and 0.0001 limits. |
@@ -33,7 +33,16 @@ At 60 Hz the largest immediate head reversal fell from 35.10° to 0.43°. The fo
 
 ### December 3 walking-fix build
 
-Desktop Chrome 158 ran player `ec31ac105468bfba69da6c408528c1e59494ed6a` on Apple M1 Max Metal, WebGL 2, at 1440 × 720 CSS and canvas pixels (DPR 1). The 11:14:59 a.m. Eastern attempt completed five minutes of warm-up. During the next 276.16 s it completed both coffee-table routes with a seated sip and rise, the canceled-reach recovery, the kitchen tap and ladle stir, and the TV remote pickup, press and set-down. Chrome reported a window focus loss at 11:24:35 a.m. Eastern. This was the single recorded failure. There were zero completed ten-minute checkpoints, so this record cannot establish end-of-hour pacing or memory behavior. The two preceding attempts lost focus at 2.24 s and 92.68 s during warm-up. Each attempt starts its own clock. The scored attempt's raw JSON SHA-256 is `28b57ae4ac39f3ce6bb876cd45b93355334223573559f953cdf44da233846718`.
+Desktop Chrome 158 ran player `ec31ac105468bfba69da6c408528c1e59494ed6a` on Apple M1 Max Metal, WebGL 2, at 1440 × 720 CSS and canvas pixels (DPR 1).
+
+| Start (Eastern) | Warm-up | Scored time | Last completed action | End of attempt |
+| --- | ---: | ---: | --- | --- |
+| 11:14:59 a.m. | 300.01 s | 276.16 s | Placed TV remote on its support | Window lost focus at 11:24:35 a.m. |
+| 11:56:41 a.m. | 300.02 s | 501.78 s | Released paperback after the loaded bedroom crossing and bed transfer | Window lost focus at 12:10:03 p.m. |
+
+Both scored attempts completed the clockwise and counterclockwise coffee-table routes, including sitting, sipping and standing with the tumbler. Each also completed the interrupted-reach recovery, ladle stir and TV remote press. Chrome recorded one window focus loss in each attempt and zero gameplay failures. Four separate focus interruptions occurred during warm-up and contributed zero scored time. The two scored attempts ended before the first ten-minute checkpoint. The candidate has no closing-block pacing or hour-long memory result from these attempts.
+
+The raw JSON SHA-256 digests, in table order, are `28b57ae4ac39f3ce6bb876cd45b93355334223573559f953cdf44da233846718` and `fb23cb64972404b0a74d2727862dc67440dbd795f34f2d39e4250654e788c70d`.
 
 ### Earlier builds
 
