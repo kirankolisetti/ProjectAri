@@ -145,15 +145,45 @@ async function foregroundPair() {
   const nextFrame = () => new Promise(resolve => setTimeout(resolve,1000));
   const candidateOnly = new URLSearchParams(location.search).get('build') === 'candidate';
   const builds = candidateOnly ? ['candidate'] : ['baseline','candidate'];
-  for (const mode of builds) {
-    header.textContent = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + width + ' × ' + height + ' · Keep Chrome in front';
+  const warmupInterruptions = new Set(['Window lost focus','Document became hidden',
+    'Viewport or display scale changed during the comparison','Game viewport was clipped by the Chrome window']);
+  function viewportFits() {
+    const bounds = view.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  }
+  async function waitForStableWindow(game,start) {
+    let changed = performance.now();
+    let scale = devicePixelRatio;
+    const reset = () => { changed = performance.now(); };
+    window.addEventListener('resize',reset);
+    window.addEventListener('blur',reset);
+    window.addEventListener('focus',reset);
+    document.addEventListener('visibilitychange',reset);
+    try {
+      while (true) {
+        if (!game.projectAriEndurance || start.disabled || !document.hasFocus() || document.hidden ||
+            !viewportFits() || scale !== devicePixelRatio) reset();
+        else if (performance.now() - changed >= 3000) return;
+        scale = devicePixelRatio;
+        await nextFrame();
+      }
+    } finally {
+      window.removeEventListener('resize',reset);
+      window.removeEventListener('blur',reset);
+      window.removeEventListener('focus',reset);
+      document.removeEventListener('visibilitychange',reset);
+    }
+  }
+  async function runBuild(mode) {
+    header.textContent = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + width + ' × ' + height + ' · Waiting for a stable, focused window';
     const loaded = new Promise(resolve => view.addEventListener('load',resolve,{once:true}));
     view.src = '/' + mode;
     await loaded;
     const game = view.contentWindow;
     const start = game.document.getElementById('start');
     if (!start) throw Error('The packaged ' + mode + ' page could not load.');
-    while (!game.projectAriEndurance || !document.hasFocus() || document.hidden || start.disabled) await nextFrame();
+    await waitForStableWindow(game,start);
+    header.textContent = mode + ' · ' + width + ' × ' + height + ' · Keep Chrome in front';
     // Standalone QA packages download their own JSON. The paired launcher owns persistence.
     game.document.addEventListener('click',event => {
       if (!event.isTrusted && event.target.closest?.('a[download]')) event.preventDefault();
@@ -161,8 +191,7 @@ async function foregroundPair() {
     game.focus(); start.click();
     let clipped = false;
     const checkSize = () => {
-      const bounds = view.getBoundingClientRect();
-      if (bounds.left < 0 || bounds.top < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight) clipped = true;
+      if (!viewportFits()) clipped = true;
     };
     checkSize();
     window.addEventListener('resize',checkSize);
@@ -188,6 +217,15 @@ async function foregroundPair() {
       record = {...record,status:'failed',failures:[...record.failures,{message:'Game viewport was clipped by the Chrome window'}]};
     }
     await save(record);
+    return record;
+  }
+  for (const mode of builds) {
+    let record;
+    do {
+      record = await runBuild(mode);
+      // A fresh apartment and timer discard all unscored work. Keep the interrupted record.
+    } while (record.status === 'failed' && record.scoreStart == null && record.scoredWallSeconds === 0 &&
+      record.failures.length > 0 && record.failures.every(failure => warmupInterruptions.has(failure.message)));
     if (mode === 'candidate' && record.scoredWallSeconds < 3600) {
       header.textContent = mode + ' stopped · ' + (record.failures.at(-1)?.message || record.status);
       return;
