@@ -5,11 +5,14 @@
 main{max-width:1300px;margin:auto;padding:1rem 1.5rem}h1{font-size:1.6rem;margin:.2rem 0 .5rem}p{margin:.3rem 0}
 iframe{display:block;width:100%;height:65vh;min-height:300px;border:1px solid #8a9b96;border-radius:6px;background:#172523;margin:.8rem 0}
 nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}a{color:#075d50}button{font:inherit;color:#fff;background:#215e4d;border:0;border-radius:5px;padding:.35rem .8rem;cursor:pointer}
+body.endurance {background:#19241e;color:white} body.endurance main {max-width:none;padding:0}
+body.endurance iframe {border:0;border-radius:0;margin:0 auto;min-height:0} body.endurance header {font-size:14px;text-align:center;padding:3px}
+body.endurance details {max-width:95vw;margin:auto} body.endurance pre {max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 </style></head><body><main><h1>Project Ari desktop validation</h1>
 <p id="chrome" role="status">Checking the packaged apartment in Chrome. Keep this tab in front.</p>
 <p id="blender" role="status">Checking Blender playback.</p>
 <iframe id="game" title="Packaged apartment checks"></iframe>
-<nav><button id="retry" type="button">Run Chrome check again</button><a href="/play">Play apartment</a><a href="/baseline">10-minute baseline</a><a href="/candidate">60-minute candidate</a></nav>
+<nav><button id="retry" type="button">Run Chrome check again</button><a href="/play">Play apartment</a><a href="/?run=foreground">Run matched foreground endurance</a><a href="/?run=foreground&amp;records=1">Saved foreground records</a><a href="/baseline">10-minute baseline</a><a href="/candidate">60-minute candidate</a></nav>
 </main><script>
 const view = document.getElementById('game');
 const chromeStatus = document.getElementById('chrome');
@@ -57,5 +60,103 @@ async function checkBlender(){
   }catch(error){status.textContent=error.message;}
 }
 document.getElementById('retry').onclick=run;
-run();checkBlender();
+async function foregroundPair() {
+  document.body.className = 'endurance';
+  document.title = 'Ari · Foreground endurance';
+  const main = document.querySelector('main');
+  const header = document.createElement('header');
+  header.setAttribute('role','status');
+  const archive = document.createElement('section');
+  main.replaceChildren(header, view, archive);
+  view.title = 'Foreground endurance workload';
+  const width = Math.min(1440, Math.floor(innerWidth / 8) * 8);
+  const height = Math.min(720, Math.floor((innerHeight - 60) / 8) * 8);
+  view.style.width = width + 'px';
+  view.style.height = height + 'px';
+  const db = await new Promise((resolve,reject) => {
+    const request = indexedDB.open('ari-foreground-records',1);
+    request.onupgradeneeded = () => request.result.createObjectStore('records',{keyPath:'startedAt'});
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  function showRecord(record) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = record.mode + ' · ' + record.startedAt + ' · ' + record.status + ' · ' + record.scoredWallSeconds.toFixed(1) + ' scored seconds';
+    const content = document.createElement('pre');
+    details.addEventListener('toggle',() => { content.textContent = details.open ? JSON.stringify(record) : ''; });
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.textContent = 'Download ' + (record.mode === 'endurance-baseline' ? 'baseline' : 'candidate') + ' JSON';
+    download.addEventListener('click',() => {
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(record)],{type:'application/json'}));
+      link.href = url;
+      link.download = 'ProjectAri-' + record.mode + '-' + record.endedAt.replace(/[:.]/g,'-') + '.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),60000);
+    });
+    details.append(summary,download,content);
+    archive.append(details);
+  }
+  async function save(record) {
+    await new Promise((resolve,reject) => {
+      const tx = db.transaction('records','readwrite');
+      tx.objectStore('records').put(record);
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    showRecord(record);
+  }
+  if (new URLSearchParams(location.search).has('records')) {
+    view.remove(); header.textContent = 'Saved foreground run records';
+    const request = db.transaction('records').objectStore('records').getAll();
+    request.onsuccess = () => request.result.forEach(showRecord);
+    return;
+  }
+  const nextFrame = () => new Promise(resolve => setTimeout(resolve,1000));
+  const candidateOnly = new URLSearchParams(location.search).get('build') === 'candidate';
+  const builds = candidateOnly ? ['candidate'] : ['baseline','candidate'];
+  for (const mode of builds) {
+    header.textContent = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + width + ' × ' + height + ' · Keep Chrome in front';
+    const loaded = new Promise(resolve => view.addEventListener('load',resolve,{once:true}));
+    view.src = '/' + mode;
+    await loaded;
+    const game = view.contentWindow;
+    const start = game.document.getElementById('start');
+    if (!start) throw Error('The packaged ' + mode + ' page could not load.');
+    while (!game.projectAriEndurance || !document.hasFocus() || document.hidden || start.disabled) await nextFrame();
+    game.focus(); start.click();
+    let clipped = false;
+    const checkSize = () => {
+      const bounds = view.getBoundingClientRect();
+      if (bounds.left < 0 || bounds.top < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight) clipped = true;
+    };
+    checkSize();
+    window.addEventListener('resize',checkSize);
+    let record = game.projectAriEndurance;
+    const clock = game.document.getElementById('qa-status');
+    while (!['passed','failed'].includes(record.status)) {
+      await nextFrame();
+      checkSize();
+      const minute = clock.textContent.replace(/ \d+s$/, '');
+      const title = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + minute;
+      if (document.title !== title) document.title = title;
+    }
+    window.removeEventListener('resize',checkSize);
+    if (clipped) {
+      record = {...record,status:'failed',failures:[...record.failures,{message:'Game viewport was clipped by the Chrome window'}]};
+    }
+    await save(record);
+    if (mode === 'candidate' && record.scoredWallSeconds < 3600) {
+      header.textContent = mode + ' stopped · ' + (record.failures.at(-1)?.message || record.status);
+      return;
+    }
+  }
+  document.title = 'Ari · Foreground runs finished';
+  header.textContent = 'Testing finished. Open a run record below to inspect the results.';
+}
+if (new URLSearchParams(location.search).get('run') === 'foreground') {
+  foregroundPair().catch(error => { document.querySelector('header').textContent = error.message; });
+} else { run();checkBlender(); }
 </script></body></html>

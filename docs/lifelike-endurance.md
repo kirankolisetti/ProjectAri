@@ -48,6 +48,8 @@ python3 tools/desktop_validation.py /absolute/path/to/private/evidence
 
 The launcher checks the SHA-256 of the player, the QA and endurance pages, the six-motion GLB and the recorded poses. It serves the packaged pages on the Mac's loopback address, opens Chrome, and runs the installed Blender in the background. Chrome tests the game through its ordinary controls. The terminal prints the URL and a fresh result directory with `chrome.json`, `blender-status.json`, and the Blender log and measurements. Leave that terminal open to use the player or the endurance pages. Control-C stops the server.
 
+Use **Run matched foreground endurance** on the launcher to run both builds in sequence. It fixes the game viewport at up to 1440 × 720 CSS pixels, keeps the game visible, and saves each completed or interrupted record in this Chrome profile. **Saved foreground records** lets you download the JSON again. The candidate still runs if the baseline reports a gameplay failure. For a candidate-only retry, open `/?run=foreground&build=candidate` on the same launcher.
+
 Use `--blender-only` to repeat the motion review independently, `--blender /path/to/Blender` for another installed executable, or `--check` to verify the input files.
 
 ## Interpreting the motion
