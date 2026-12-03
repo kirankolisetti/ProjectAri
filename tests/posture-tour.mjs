@@ -57,13 +57,13 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     record(name,values,pass);
     if(!pass)failures.push(name);
   }
-  async function observe(label,clip,action) {
+  async function observe(label,clip,action,sample=pose) {
     stage(label);
     const frames=[], stop=clip && startClip(clip);
     let active=true;
     const collect=(async()=>{
       while(active) {
-        const p=pose();
+        const p=sample();
         if(!frames.length || frames.at(-1).time!==p.time)frames.push(p);
         await delay(12);
       }
@@ -79,6 +79,29 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     return frames;
   }
   const idle=()=>!snap().busy;
+  tap('KeyC');
+  const sideFrames=await observe('Sidestep in first person','',async()=>{
+    for(const [code,ms] of [['KeyA',540],['KeyD',920],['KeyA',350]]){
+      key(code,true);try{await delay(ms);}finally{key(code,false);}
+    }
+    await delay(230);
+  },()=>{const p=pose(),j=window.apartmentQA.joints();return {...p,width:j.points.LeftFoot[0]-j.points.RightFoot[0]};});
+  const movingSide=sideFrames.filter(p=>p.speed>.42);
+  const narrowest=movingSide.length?Math.min(...movingSide.map(p=>p.width)):0;
+  assess('First-person lateral steps keep the ankles in order',
+    {movingFrames:movingSide.length,minAnkleSeparationCm:round(narrowest*100)},
+    movingSide.length>4 && narrowest>.09);
+  tap('KeyC');await walk(3.30,3.45);
+  const jogFrames=await observe('Jog along the hall','',async()=>{
+    key('ShiftLeft',true);
+    try {await walk(3.30,6.45);} finally {key('ShiftLeft',false);}
+  },()=>({...pose(),sides:window.apartmentQA.joints().sides}));
+  const fast=jogFrames.filter(p=>p.speed>2.3);
+  const airborne=fast.filter(p=>p.sides.every(s=>Math.min(s.heelMm,s.ballMm,s.toeMm)>5));
+  const peakKnee=fast.reduce((peak,p)=>Math.max(peak,...p.sides.map(s=>s.kneeFlex)),0);
+  assess('Jog clears both bare feet and folds the swing knee',
+    {fastFrames:fast.length,airborneFrames:airborne.length,peakKneeFlexDeg:round(peakKnee)},
+    airborne.length>0 && peakKnee>74 && peakKnee<125);
   await walk(3.30,3.45);
   const walkFrames=await observe('Walk down the hall and brake','walk',async()=>{
     await walk(3.30,6.45);await delay(250);

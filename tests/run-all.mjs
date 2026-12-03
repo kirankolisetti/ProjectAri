@@ -14,6 +14,7 @@ run('tests/physics.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
 run('tests/biomechanics.mjs');
+run('tests/action-joints.mjs');
 for(const hz of ['30','60','120']) {
   run('tests/input.mjs',[],{DOOR_TEST_HZ:hz});
   run('tests/tour.mjs',['apartment',hz]);

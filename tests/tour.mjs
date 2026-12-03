@@ -53,7 +53,7 @@ if(fault){
   if(fault.startsWith('lost-')) assert.match(report.message,/graphics context was interrupted/i);
   if(fault==='missing-rig') assert.match(report.message,/missing-test.glb/);
 } else {
-  const count = {handling:33, apartment:26, tumbler:9, smoke:4, posture:18};
+  const count = {handling:34, apartment:26, tumbler:9, smoke:4, posture:20};
   assert.equal(report.checks.length,count[scenario]);
 }
 if(trace)console.log('Variable-cadence handling',JSON.stringify({...trace.verify(),...dipperClearance(drawnScene)}));

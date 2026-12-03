@@ -356,10 +356,11 @@ async function verify() {
   verifyGrip(await createAri(),THREE,measureTumblerGrip);
   verifyFingerWidths(await createAri(),THREE,gripMeasures);
 
-  for (const speed of [.6, 1.4, 2.2]) {
+  for (const speed of [.6, 1.4, 2.2, 2.5]) {
     const ari = await createAri(), skin = ari.root.getObjectByName('Skin');
     assert.equal(skin.skeleton.bones.length, 52);
     const feet = [];
+    let flightFrames=0;
     const position = skin.geometry.attributes.position;
     for (let j=0; j<position.count; j++) if (position.getY(j)<.08) feet.push(j);
     for (let frame=0; frame<140; frame++) {
@@ -372,8 +373,16 @@ async function verify() {
         skin.getVertexPosition(i,point).applyMatrix4(skin.matrixWorld);
         lowest = Math.min(lowest,point.y);
       }
-      assert.ok(lowest >= -.001 && lowest < .004, 'Foot lost the floor at ' + speed + ' m/s');
+      assert.ok(lowest>=-.001, 'Bare sole penetrated the floor at '+speed+' m/s: '+lowest);
+      const stepPhase=ari.state.phase%.5;
+      if(speed<=1.4 || (stepPhase>.08 && stepPhase<.32)){
+        assert.ok(lowest<.004, 'Loaded sole lost the floor at '+speed+' m/s: '+lowest);
+      }else{
+        assert.ok(lowest<.075,'Excessive flight height at '+speed+' m/s: '+lowest);
+        if(lowest>.005)flightFrames++;
+      }
     }
+    if(speed===2.5)assert.ok(flightFrames>=4,'Jog never enters flight');
   }
 
   const ari = await createAri();

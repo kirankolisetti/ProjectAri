@@ -138,7 +138,7 @@ export function createHandling(sim,scene,kit){
         const needed=1-smooth(Math.min(reach,travel),.60,1);
         carryTuck=T.MathUtils.lerp(carryTuck,needed,1-Math.exp(-dt*(needed>carryTuck?18:3.5)));
         if(carryTuck>.001){
-          bowl.set(-.112,o.spec.carry[1]-.14*seated+.043,.279).applyMatrix4(actor.root.matrixWorld);
+          bowl.set(-.045,o.spec.carry[1]-.14*seated+.043,.235).applyMatrix4(actor.root.matrixWorld);
           position.lerp(bowl,carryTuck);
         }
       }

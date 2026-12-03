@@ -26,7 +26,7 @@ const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.V
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
 let riseMeasurement=null
 let lastCupContact=null, lastFixtureContact=null
-const fixturePad=new T.Vector3()
+const fixturePad=new T.Vector3(), fixtureDelta=new T.Quaternion()
 const floorAt=(x,z,approach=0)=>sim.supportHeightAt(x,z,sim.player.y+.16,approach)
 const cupPick={grasp:'tumbler',sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(),rotation:new T.Quaternion(),amount:0,closure:0}
 const cupUp=new T.Vector3(),cupFront=new T.Vector3(),cupSide=new T.Vector3(), cupBasis=new T.Matrix4()
@@ -250,6 +250,7 @@ function beginContact(a,origin){
   if(a.kind==='seat'){seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0;return}
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
   gesture={a,time:0,applied:false,leftHand:Boolean((a.control||a.gripSide)&&(sim.tumbler.held||handling.props.held)),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
+  if(a.control && a.control.type!=='press')gesture.startInverse=a.control.orientation(new T.Quaternion()).invert()
 }
 function move(dt,pad){
   const p=sim.player
@@ -264,9 +265,11 @@ function move(dt,pad){
     a.control?.pose(a.momentary?0:Number(a.on))
     gesture=null
   }
+  const sideOrBack=firstPerson&&(z>0||Math.abs(x)>Math.abs(z))
+  if(firstPerson){x*=.62;if(z>0)z*=.74}
   const cos=Math.cos(yaw),sin=Math.sin(yaw)
   let dx=x*cos+z*sin,dz=-x*sin+z*cos
-  let run=keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run
+  let run=!sideOrBack&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run)
   if(task){
     task.age+=dt
     const wp=task.route[0],ox=wp.x-p.x,oz=wp.z-p.z,d=Math.hypot(ox,oz)
@@ -287,7 +290,11 @@ function move(dt,pad){
   else if(task?.retreat){const t=targetOf(task.a);face(Math.atan2(t.x-p.x,t.z-p.z),dt)}
   else if(gesture&&!gesture.releasedAt)face(Math.atan2(reach.x-p.x,reach.z-p.z),dt)
   else if(handling.target)face(Math.atan2(handling.target.x-p.x,handling.target.z-p.z),dt)
-  else if(firstPerson)face(yaw+Math.PI,dt)
+  else if(firstPerson){
+    const heading=yaw+Math.PI, offset=angleDiff(bodyYaw,heading)
+    const freeLook=.64*(1-T.MathUtils.smoothstep(p.speed,.035,.35))
+    if(Math.abs(offset)>freeLook)face(heading-Math.sign(offset)*freeLook,dt)
+  }
   else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
   else if(manual&&handling.bulky)face(Math.atan2(dx,dz),dt)
   let y=damp(ari.root.position.y,ari.state.groundMid??p.y,12,dt),xx=p.x,zz=p.z,riseLoad=0
@@ -349,7 +356,9 @@ function move(dt,pad){
     const t=T.MathUtils.smoothstep(gesture.time-gesture.latchTime,0,.46)
     ari.root.getWorldQuaternion(carryRotation);carryRotation.slerpQuaternions(cupLatchRotation,carryRotation,t)
   }
-  ari.update(dt,{floorAt,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
+  const handleTurn=gesture?.startInverse ? gesture.a.control.orientation(fixtureDelta).multiply(gesture.startInverse) : null
+  ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
+    lookYaw:firstPerson?angleDiff(bodyYaw,yaw+Math.PI):0,lookPitch:firstPerson?pitch:0,
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
   ari.getHandPosition(pHand)
@@ -609,7 +618,7 @@ async function boot(){
       return {id:o.id,arms,time:handling.useTime,position:centre.toArray(),aimDeg:T.MathUtils.radToDeg(tip.angleTo(target)),
         faceUp:new T.Vector3(0,1,0).applyQuaternion(q).y,bowl:bowl.toArray()};
     }
-    window.apartmentQA={soles,estimatedBodyCenter,fixtureContact:()=>lastFixtureContact,fixtureReach:()=>gesture?.a.control?{
+    window.apartmentQA={joints:ari.measureJoints,interaction:()=>gesture?{id:gesture.a.id,kind:gesture.a.kind,time:gesture.time,contact:gesture.applied,stroke:gesture.stroke??0,target:reach.toArray()}:null,soles,estimatedBodyCenter,fixtureContact:()=>lastFixtureContact,fixtureReach:()=>gesture?.a.control?{
       id:gesture.a.id,time:gesture.time,pad:ari.getIndexPad(pos,gesture.leftHand).toArray(),target:gesture.a.control.point().toArray(),
       stroke:gesture.stroke??0,applied:gesture.applied}:null,heldPose,setDownGaps:id=>handling.props.entries.get(id)?.setDownGapsMm,blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
       const body=handling.props.entries.get(id).body;

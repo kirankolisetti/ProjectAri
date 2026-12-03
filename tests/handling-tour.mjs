@@ -101,5 +101,20 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
   const after=snap(), drift=Object.entries(initial).map(([id,position])=>Math.hypot(...after.items[id].map((v,i)=>v-position[i])));
   check('Restart restores all loose items and releases both hands',{restoredObjects:drift.length,maxDriftMm:+(1000*Math.max(...drift)).toFixed(1)},
     !after.item&&!after.held&&drift.length===7&&Math.max(...drift)<.035);
+  // Transport the case in its own clear lane after the reset. Dropping a
+  // rigid case at a later navigation waypoint deliberately obstructs it.
+  stage('Carry the closed case across the bedroom');
+  for(const [x,z] of [[4.42,3.35],[5.85,3.35],[6.65,4.02],[8.45,4.02],[8.52,3.28],[8.37,2.56],[8.65,1.72]])await walk(x,z);
+  await interactWith('case');await until(()=>snap().item==='case'&&ready(),5000,'Case did not latch');
+  await delay(750);
+  const caseStart=snap().items.case,person=snap().player;
+  key('KeyS',true);
+  try{await until(()=>Math.hypot(snap().player.x-person.x,snap().player.z-person.z)>.30,3500,'Could not carry case away from pickup');}
+  finally{key('KeyS',false);}
+  const caseTravel=Math.hypot(...snap().items.case.map((value,i)=>value-caseStart[i]));
+  const caseHand=qa.itemContact()[0];
+  check('Closed case travels beside Ari with the handle gripped',
+    {travelCm:+(caseTravel*100).toFixed(1),padErrorMm:caseHand?.errorMm},
+    snap().item==='case' && caseTravel>.20 && caseHand?.errorMm<4);
   if(failures.length)throw Error(failures.join(', '));
 }

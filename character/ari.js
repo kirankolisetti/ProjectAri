@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {createLapSupport} from './lap-support.mjs';
+import {createJointSampler} from './joint-review.mjs';
 import {handPoses} from './hand-poses.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -53,6 +54,7 @@ function createMotion(root, skin) {
     rotation: bone.getWorldQuaternion(quaternion()),
     local: bone.quaternion.clone()
   }]));
+  const measureJoints=createJointSampler(root,skin,rest);
   const hips = named.Hips;
   const anatomy = skin.userData.anatomy;
   const scale = anatomy.scale;
@@ -120,9 +122,9 @@ function createMotion(root, skin) {
         offsets.push([positions.getY(i)-foot.y, positions.getZ(i)-foot.z, weight]);
       }
     }
-    return Array.from({length:61}, (_,i) => {
+    return Array.from({length:83}, (_,i) => {
       const pitch = (i-25)*.01;
-      const toeAngle = -Math.max(0,pitch)*.95;
+      const toeAngle = -Math.min(.38,Math.max(0,pitch)*.95);
       const by = ball.y-foot.y, bz = ball.z-foot.z;
       return -Math.min(...offsets.map(([y,z,w])=>{
         const dy=y-by, dz=z-bz;
@@ -262,7 +264,10 @@ function createMotion(root, skin) {
     } else {
       if (!pivotStep) {
         const rightLag=yawDifference(limbs[0].plantYaw,yaw), leftLag=yawDifference(limbs[1].plantYaw,yaw);
-        const i = Math.abs(rightLag)>=Math.abs(leftLag)?0:1;
+        // On equal footing lift the foot on the inside of the turn.
+        // Once a foot has stepped, the trailing heading has priority.
+        const i = Math.abs(Math.abs(rightLag)-Math.abs(leftLag))<.002
+          ? (rightLag>0?1:0) : (Math.abs(rightLag)>Math.abs(leftLag)?0:1);
         const lag = i===0?rightLag:leftLag;
         if (Math.abs(lag) > .15) {
           const rate = dt > 0 ? delta/dt : 0;
@@ -298,12 +303,6 @@ function createMotion(root, skin) {
     state.reach = damp(state.reach, reach, 16, dt);
     state.hold = damp(state.hold, options.holding ? 1 : 0, 9, dt);
     state.walk = damp(state.walk, smoothstep(speed, .025, .92) * (1-seated), speed > .05 ? 9 : 12, dt);
-    const fullStride = scale*(lerp(1.03, 1.46, smoothstep(speed, .48, 1.55)) + .20*smoothstep(speed,1.55,2.65));
-    // Shorter steps at creep speed. A stance foot must cover exactly the
-    // distance the body travels in its cycle, independent of upper-body sway.
-    const stride = Math.min(fullStride, speed * 1.25); // At most 1.25 s per walking cycle.
-    const legWeight = stride / fullStride;
-    if (stride > 0) state.phase = (state.phase + dt * speed / stride) % 1;
     root.updateWorldMatrix(true, false);
     parentInverse.copy(root.matrixWorld).invert();
     root.getWorldQuaternion(rootQ);
@@ -312,9 +311,26 @@ function createMotion(root, skin) {
       deltaMove.subVectors(worldPos, previous).applyQuaternion(inverseQ.copy(rootQ).invert());
       deltaMove.y = 0;
       if (deltaMove.lengthSq() > 1e-8 && deltaMove.lengthSq() < .08 && speed > .05) {
-        direction.lerp(deltaMove.normalize(), 1-Math.exp(-16*dt)).normalize();
+        deltaMove.normalize();
+        if(previousSpeed<.06){
+          direction.copy(deltaMove);
+          if(options.directionalSteps && Math.abs(deltaMove.x)>.72)state.phase=deltaMove.x<0?.505:.005;
+        }else direction.lerp(deltaMove,1-Math.exp(-16*dt)).normalize();
       }
     }
+    const lateral=options.directionalSteps?Math.abs(direction.x):0;
+    const reverse=options.directionalSteps?Math.max(0,-direction.z):0;
+    const sideStep=smoothstep(lateral,.22,.92);
+    const jog=smoothstep(speed,1.65,2.50)*(1-sideStep)*(1-reverse);
+    const forwardStride=.18*jog+scale*(lerp(1.03,1.46,smoothstep(speed,.48,1.55))+.20*smoothstep(speed,1.55,2.65));
+    const fullStride=lerp(lerp(forwardStride,.83,reverse),.56,sideStep);
+    const stride=Math.min(fullStride,speed*1.25);
+    const legWeight=stride/fullStride;
+    // At half a cycle the two ankles may differ by half a lateral stride.
+    // Reserve a gap between them at the gather, with a wider opening step.
+    const stepSpan=stride*lerp(1,state.walk,sideStep);
+    const halfWidth=Math.max(.112,.071+.25*lateral*stepSpan);
+    if(stride>0)state.phase=(state.phase+dt*speed/stride)%1;
     pivotFeet(dt,speed,seated);
     state.readyToSit=!pivotStep && limbs.every(limb=>limb.turnLift<.002 &&
       Math.abs(yawDifference(limb.plantYaw,root.rotation.y))<.151);
@@ -344,7 +360,13 @@ function createMotion(root, skin) {
     const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
     const sway = -Math.sin(p-.09)*moving;
     const strideDrop=.012*smoothstep(speed,.7,1.38)*(1-smoothstep(speed,1.7,2.45));
-    const walkingHip = scale*(.977-strideDrop-.038*smoothstep(speed,1.15,2.32)-.013*Math.cos(2*p-.12));
+    const walkBase = scale*(.977-strideDrop-.038*smoothstep(speed,1.15,2.32)-.013*Math.cos(2*p-.12));
+    // The stance knee reopens as the body passes the planted foot. Running
+    // instead compresses after strike and reaches its apex near flight.
+    const halfPhase=state.phase%0.5;
+    const stanceRise=.032*Math.sin(2*Math.PI*halfPhase)**.85*smoothstep(speed,.84,1.25);
+    const runHip=scale*(.975-.017*Math.cos(2*(p-.14*tau)));
+    const walkingHip=lerp(walkBase+stanceRise,runHip,jog);
     const uprightHip = lerp(standingHip,walkingHip,moving) + breath*.0015;
     // A higher mattress slopes the thighs down toward the planted feet.
     // Compensate for that slope at the rear trouser contact on both seats.
@@ -358,7 +380,7 @@ function createMotion(root, skin) {
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
       lerp(.025,-.040,sit)-.104*recline+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
-    const hipYaw = .083*Math.sin(p)*moving;
+    const hipYaw = .078*Math.cos(p-.06)*moving;
     rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge-.115*recline, hipYaw, .025*sway+.013*turn,'YXZ')));
     // Above a counter, bring the shoulder over the planted feet to finish a
     // long reach. Floor pickups already get their forward travel from the crouch.
@@ -370,16 +392,24 @@ function createMotion(root, skin) {
     }
     const object=options.objectGrip;
     const burden=object?.sockets.length===2 ? object.closure : 0;
+    state.lookYaw=damp(state.lookYaw,clamp(options.lookYaw||0,-.72,.72),13,dt);
+    state.lookPitch=damp(state.lookPitch,clamp(options.lookPitch||0,-.45,.52),13,dt);
+    const glance=state.lookYaw*(1-Math.max(state.reach,lift));
+    const gazeFollow=.12*glance*smoothstep(Math.abs(glance),.24,.58);
     const bend = .105*burden+.036*moving + sit*.072 - .37*recline + .54*seatHinge + state.reach*.049 + counterLean + 1.13*crouch;
     for (const [index,bone] of [named.Spine,named.Spine1,named.Spine2].entries()) {
-      const twist = (index-1)*(-.067*Math.sin(p-.12)*moving + .05*turn);
+      const twist = (index-1)*(-.062*Math.cos(p-.16)*moving + .10*turn) + index*.5*gazeFollow;
       // Each requested rotation is in model space. Differentiate the three
       // orientations so the mid and upper links actually flex under a deep hinge.
-      const shared = [-.137,-.020,.098][index]*crouch;
+      const shared = [-.137,-.020,.098][index]*crouch
+        + [-.120,-.012,.069][index]*seatHinge + [.040,0,-.040][index]*recline;
       rotate(bone, q.setFromEuler(euler.set(bend + shared + (index+1)*breath*.0026, twist, -.009*sway,'YXZ')));
     }
     let gazeYaw = Math.sin(state.clock*.63)*.037-.05*lift;
     let gazePitch = .009*breath + .12*Math.sin(Math.PI*lift) - .10*tip;
+    const lookWeight=1-Math.max(state.reach,lift);
+    gazeYaw+=glance;
+    gazePitch+=state.lookPitch*lookWeight;
     if (hasReachTarget) {
       localTarget.copy(lastReachTarget).applyMatrix4(parentInverse);
       const eye = modelPosition(head,target);
@@ -389,8 +419,8 @@ function createMotion(root, skin) {
     }
     // Bridge chest and skull through the lower cervical link as the chest tips.
     // The global gaze target continues to steer the head independently.
-    rotate(named.Neck, q.setFromEuler(headEuler.set(gazePitch*.4+.69*crouch,gazeYaw*.4,0,'YXZ')));
-    rotate(head, q.setFromEuler(headEuler.set(gazePitch+.014*Math.sin(p)*moving+.42*crouch,gazeYaw+.085*turn,-.012*sway,'YXZ')));
+    rotate(named.Neck, q.setFromEuler(headEuler.set(gazePitch*.4+.69*crouch+.43*(bend-1.13*crouch),gazeYaw*.45+.16*turn,0,'YXZ')));
+    rotate(head, q.setFromEuler(headEuler.set(gazePitch+.014*Math.sin(p)*moving+.42*crouch,gazeYaw+.25*turn,-.012*sway,'YXZ')));
     if(sip>0){
       // This vertex is the center of the fitted lower lip. The 38 mm rim rolls
       // around it after the lift finishes, keeping the glass outside the face.
@@ -406,27 +436,41 @@ function createMotion(root, skin) {
     for (let i = 0; i<limbs.length; i++) {
       const limb = limbs[i], sign = limb.s;
       const phase = (state.phase+i*.5)%1;
-      const support = .59;
+      const support = lerp(.60,.41,jog);
+      let toeRelease=1;
       let offset, footLift = 0, pitch = 0;
       if (phase <= support) {
         const t = phase/support;
-        offset = (.5-t)*support*stride;
-        pitch = -.13*(1-smoothstep(t,0,.25)) + .30*smoothstep(t,.70,1);
+        offset = (.5-t)*support*stepSpan;
+        // Keep the walking heel low while the trailing knee opens. A runner
+        // rolls forward earlier within the shorter support interval.
+        const heelRiseStart=lerp(.78,.70,jog);
+        pitch = -.21*(1-smoothstep(t,0,.25)) + .30*smoothstep(t,heelRiseStart,1)+.18*smoothstep(t,.82,1);
       } else {
         const t = (phase-support)/(1-support);
         // Smooth acceleration through toe-off and a quiet heel-first landing.
-        const step = t*t*(3-2*t);
-        offset = (step-.5)*support*stride;
-        const clearance=lerp(.064,.096,smoothstep(speed,1.3,2.65));
-        footLift = clearance*Math.pow(Math.sin(Math.PI*t),1.3);
-        pitch = .30*(1-t)-.13*t+.09*Math.sin(Math.PI*t);
+        const progress=lerp(t,Math.pow(t,1.42),jog);
+        const step = progress*progress*(3-2*progress);
+        offset = (step-.5)*support*stepSpan;
+        const arc=Math.sin(Math.PI*t);
+        const clearance=lerp(.081,.151,jog);
+        footLift = clearance*Math.pow(arc,lerp(1.3,.97,jog));
+        pitch = .48*(1-t)-.21*t+lerp(.27,.76,jog)*arc;
+        toeRelease=1-smoothstep(t,0,.37);
       }
+      // A backstep first touches with the forefoot. A lateral placement
+      // approaches nearly flat and does not borrow the forward heel rocker.
+      const backT=phase<=support?phase/support:(phase-support)/(1-support);
+      const backPitch=phase<=support ? .12*(1-smoothstep(backT,0,.42))-.045*smoothstep(backT,.7,1)
+        : lerp(-.045,.12,smoothstep(backT,0,1));
+      pitch=lerp(pitch,backPitch,reverse)*(1-sideStep*.94);
+      if(phase>support)toeRelease=lerp(toeRelease,1,reverse*smoothstep(backT,.66,.96));
       const sidestep = phase>support ? .008*Math.sin(Math.PI*(phase-support)/(1-support))**2*moving : 0;
       const angle = pitch*legWeight*(1-sit);
-      const slot = clamp(25+angle*100,0,59.999);
+      const slot = clamp(25+angle*100,0,limb.sole.length-1.001);
       const lo = Math.floor(slot);
       const soleHeight = lerp(limb.sole[lo],limb.sole[lo+1],slot-lo)+.0009;
-      limb.ankle.set(sign*(.112+sidestep), soleHeight + footLift*legWeight, i===0 ? .006 : -.018)
+      limb.ankle.set(sign*(halfWidth+sidestep), soleHeight + footLift*legWeight, lerp(i===0?.006:-.018,-.002,legWeight))
         .addScaledVector(direction, offset);
       let footYaw = yawDifference(root.rotation.y,limb.plantYaw);
       // Roll about the heel or ball on the tile. Rotating in place about the
@@ -434,11 +478,12 @@ function createMotion(root, skin) {
       const pivotZ=angle>0?.129:-.033, pivotY=-limb.sole[25];
       limb.ankle.z+=pivotZ*(1-Math.cos(angle))-pivotY*Math.sin(angle);
       limb.ankle.applyAxisAngle(up,footYaw);
-      const flatStance=speed>.06 && !plantForSeat && !seated && phase>=.08 && phase<.52;
+      const stancePhase=phase/support;
+      const flatStance=speed>.06 && !plantForSeat && !seated && stancePhase>=.13 && stancePhase<.87;
       if(flatStance){
         target.copy(limb.ankle).applyMatrix4(root.matrixWorld);
         if(!limb.lockedStance){limb.stanceAnchor.copy(target);limb.stanceYaw=limb.plantYaw;}
-        const weight=smoothstep(phase,.08,.12)*(1-smoothstep(phase,.40,.52));
+        const weight=smoothstep(stancePhase,.13,.20)*(1-smoothstep(stancePhase,.67,.87));
         target.copy(limb.stanceAnchor).applyMatrix4(parentInverse).sub(limb.ankle);target.y=0;
         limb.ankle.addScaledVector(target.clampLength(0,.18),weight);
         footYaw+=yawDifference(limb.plantYaw,limb.stanceYaw)*weight;
@@ -478,14 +523,14 @@ function createMotion(root, skin) {
       rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       // Extend about the fitted forefoot axis during heel rise, then release
       // through swing. The lookup above includes the corresponding skinned sole.
-      rotate(limb.toe,q.setFromEuler(euler.set(angle-.95*Math.max(0,angle),footYaw,0,'YXZ')));
+      rotate(limb.toe,q.setFromEuler(euler.set(angle-Math.min(.38,.95*Math.max(0,angle))*toeRelease,footYaw,0,'YXZ')));
 
       const swing = -Math.cos(phase*tau-.12)*.173*moving;
       // Hang the free arm from its animated shoulder. Reserve a little elbow
       // flex at rest, then blend into the existing stride and action targets.
       const reaching = i===reachIndex ? state.reach : 0;
       const occupied = object?.sockets[i] ? object.amount : 0;
-      const clavicleAdvance = .14*reaching+.045*occupied+.045*Math.cos(phase*tau)*moving;
+      const clavicleAdvance = .14*reaching+.045*occupied-.045*Math.cos(phase*tau-.12)*moving;
       const clavicleLift = .065*reaching+(i===0?.090*lift:0);
       // Apply the offset in the chest's bind frame so its socket also follows
       // the chest during a turn. Arm IK then starts at the translated shoulder.
@@ -498,7 +543,7 @@ function createMotion(root, skin) {
       limb.wrist.x += sign * outward;
       limb.wrist.z += forward;
       limb.wrist.y -= Math.sqrt(length*length - outward*outward - forward*forward);
-      target.set(sign*.237, .873 + .12*Math.abs(swing), .063+swing).multiplyScalar(scale);
+      target.set(sign*.237, .873 + .12*Math.abs(swing)+.115*jog, .063+swing*(1+.27*jog)+.075*jog).multiplyScalar(scale);
       limb.wrist.lerp(target,moving);
       // Follow each solved femur as the pelvis settles into either support.
       // Keep the palm over cloth and leave room for the projected fingertips.
@@ -620,7 +665,8 @@ function createMotion(root, skin) {
         let flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
         if(options.fixture && i===reachIndex){
           const finger=Math.floor(jointIndex/3);
-          const curl=finger===1 ? .035 : finger===0 ? .42 : options.fixture==='press' ? .94 : .69;
+          const pressing=options.fixture==='press';
+          const curl=finger===1 ? (pressing?.035:.46) : finger===0 ? (pressing?.42:.76) : pressing?.94:.85;
           flex=lerp(flex,curl,handReach);
         }
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
@@ -638,6 +684,14 @@ function createMotion(root, skin) {
       if(options.fixture && i===reachIndex && handReach>.002){
         // Correct the solved wrist by the actual distal pad's residual. Keep
         // the articulated fingers and the wrist's world orientation intact.
+        if(options.handleTurn){
+          // Follow the actual lever/knob rotation from contact, including the
+          // reverse stroke. Re-solve the arm about its skinned contact below.
+          limb.hand.getWorldQuaternion(fixedHand);
+          q.identity().slerp(options.handleTurn,handReach).multiply(fixedHand);
+          limb.hand.parent.getWorldQuaternion(parentQ);
+          limb.hand.quaternion.copy(parentQ.invert()).multiply(q);
+        }
         limb.hand.updateWorldMatrix(true,true);
         skin.updateMatrixWorld(true);
         skin.getVertexPosition(limb.indexPad,padPoint).applyMatrix4(skin.matrixWorld).applyMatrix4(parentInverse);
@@ -728,14 +782,14 @@ function createMotion(root, skin) {
     rotation.copy(handWorldRotation).multiply(gripHand.bindHandInverse).multiply(gripHand.gripToBind);
   }
   function reset() {
-    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,hold:0,blinkTime:2.7,blinkAge:1});
+    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
     for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }
   reset();
-  return {root,update,reset,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,state};
+  return {root,update,reset,measureJoints,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,state};
 }
 
 // Read the visible skin and prop only when requested by a QA client.
