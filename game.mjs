@@ -24,6 +24,8 @@ let sipTime=null,sipAmount=0
 let downButtons=[],turnVelocity=0,slowTime=0,fastTime=0,pixelScale=Math.min(1.35,window.devicePixelRatio||1)
 const actions=[],supports=[],updates=[],pHand=new T.Vector3(),actingPalm=new T.Vector3(),reach=new T.Vector3()
 const cupCenter=new T.Vector3(),cupRotation=new T.Quaternion()
+const eyeForAttention=new T.Vector3()
+let attendedId=null
 let riseMeasurement=null
 let lastCupContact=null, lastFixtureContact=null
 const fixturePad=new T.Vector3(), fixtureDelta=new T.Quaternion()
@@ -213,13 +215,22 @@ function approachRoute(goal){
   return route
 }
 function findStance(a){
+  if(a.kind==='put' && a.item.sockets.length===1){
+    // Leave a little elbow bend at the low edge of a table. Test the actual
+    // floor clearance before moving the feet closer to the support.
+    const dx=a.target.x-a.approach.x,dz=a.target.z-a.approach.z,d=Math.hypot(dx,dz)
+    if(d>.05){
+      const x=a.approach.x+.045*dx/d,z=a.approach.z+.045*dz/d
+      if(clearStance(x,z))return {x,z}
+    }
+  }
   if(a.approach)return a.approach
   const gripStance=handling.stance(sim.player,a,clearStance);if(gripStance)return gripStance
   const p=sim.player,t=targetOf(a)
   let best=null,cost=Infinity
   const preferredAngle=Math.atan2(p.z-t.z,p.x-t.x)
   for(const offset of [0,.30,-.30,.60,-.60,.95,-.95,1.35,-1.35,1.8,-1.8,2.4,-2.4,Math.PI]){
-    for(const r of a.kind==='cup'&&t.y<.30?[.33,.38,.43]:a.gripSide?[.37,.42]:[.45,.53,.61]){
+    for(const r of (a.kind==='cup'||a.kind==='item')&&t.y-p.y<.30?[.33,.38,.43]:a.gripSide?[.37,.42]:[.45,.53,.61]){
       const x=t.x+r*Math.cos(preferredAngle+offset),z=t.z+r*Math.sin(preferredAngle+offset)
       const d=Math.hypot(x-p.x,z-p.z)+.05*Math.abs(offset)
       if(d<cost&&clearStance(x,z)&&clearWay(p,{x,z})){best={x,z};cost=d}
@@ -244,7 +255,8 @@ function interact(){
   }
   const end=findStance(a),route=end&&approachRoute(end)
   if(!route){ui.toast('Step closer to '+(a.kind==='cup'?'the tumbler':'the control'));return}
-  task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z}}
+  const pickup=a.kind==='cup'||a.kind==='item'
+  task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z},pickupAt:pickup?new T.Vector3().copy(targetOf(a)):null}
 }
 function beginContact(a,origin){
   if(a.kind==='seat'){seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0;return}
@@ -272,6 +284,13 @@ function move(dt,pad){
   let run=!sideOrBack&&(keys.has('ShiftLeft')||keys.has('ShiftRight')||pad.run)
   if(task){
     task.age+=dt
+    // Loose objects can roll while Ari walks up to them. Replan from the
+    // current feet and keep the original timeout and ownership boundary.
+    if(task.pickupAt && task.pickupAt.distanceTo(targetOf(task.a))>.055){
+      const end=findStance(task.a),route=end&&approachRoute(end)
+      if(route)task.route=route
+      task.pickupAt.copy(targetOf(task.a))
+    }
     const wp=task.route[0],ox=wp.x-p.x,oz=wp.z-p.z,d=Math.hypot(ox,oz)
     if(d<.043){task.route.shift();if(!task.route.length){const end=task;task=null;if(!end.retreat)beginContact(end.a,end.origin)}dx=dz=0}
     else if(task.age>4.1){task=null;ui.toast('Move closer and try again');dx=dz=0}
@@ -358,14 +377,22 @@ function move(dt,pad){
   }
   const handleTurn=gesture?.startInverse ? gesture.a.control.orientation(fixtureDelta).multiply(gesture.startInverse) : null
   let lookYaw=firstPerson?angleDiff(bodyYaw,yaw+Math.PI):0,lookPitch=firstPerson?pitch:0
-  if(handling.target && !firstPerson){
-    const eye=ari.getEyePosition(actingPalm),target=handling.target
-    const dx=target.x-eye.x,dz=target.z-eye.z
-    lookYaw=angleDiff(bodyYaw,Math.atan2(dx,dz))
-    lookPitch=Math.atan2(eye.y-target.y,Math.hypot(dx,dz))
+  const intention=gesture?.a || (!task?.retreat && task?.a) || (seat && !standingUp && seatAmount<.55 ? seat : null)
+  const attended=handling.target || (intention && (intention.seat || targetOf(intention)))
+  attendedId=!firstPerson && attended ? (handling.using?handling.props.held?.id:intention?.id) : null
+  if(attendedId){
+    const eye=ari.getEyePosition(eyeForAttention),dx=attended.x-eye.x,dz=attended.z-eye.z
+    const horizontal=angleDiff(bodyYaw,Math.atan2(dx,dz))
+    // A seat behind the shoulders should not drive a backwards head turn.
+    const visible=1-T.MathUtils.smoothstep(Math.abs(horizontal),1.35,2.5)
+    lookYaw=horizontal*visible
+    lookPitch=Math.atan2(eye.y-(attended.y??intention?.seatHeight??1.04),Math.hypot(dx,dz))*visible
+  }else if(!firstPerson && manual && !seat && !gesture && !task){
+    const next=angleDiff(bodyYaw,Math.atan2(dx,dz))
+    lookYaw=.46*next*(1-T.MathUtils.smoothstep(Math.abs(next),1.6,2.7))
   }
   ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
-    lookYaw,lookPitch,
+    lookYaw,lookPitch,attending:Boolean(attendedId),preciseContact:Boolean(takingCup || gesture && !gesture.applied || sipAmount>.78),
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
   ari.getHandPosition(pHand)
@@ -625,7 +652,16 @@ async function boot(){
       return {id:o.id,arms,time:handling.useTime,position:centre.toArray(),aimDeg:T.MathUtils.radToDeg(tip.angleTo(target)),
         faceUp:new T.Vector3(0,1,0).applyQuaternion(q).y,bowl:bowl.toArray()};
     }
-    window.apartmentQA={joints:ari.measureJoints,interaction:()=>gesture?{id:gesture.a.id,kind:gesture.a.kind,time:gesture.time,contact:gesture.applied,stroke:gesture.stroke??0,target:reach.toArray()}:null,soles,estimatedBodyCenter,fixtureContact:()=>lastFixtureContact,fixtureReach:()=>gesture?.a.control?{
+    window.apartmentQA={lipContact:()=>{
+        faceMesh.getVertexPosition(faceMesh.userData.anatomy.lowerLip,pos).applyMatrix4(faceMesh.matrixWorld)
+        cupMesh.worldToLocal(pos)
+        return 1000*Math.hypot(pos.y-.059,Math.hypot(pos.x,pos.z)-.038)
+      },attention:()=>({target:attendedId,yaw:ari.state.lookYaw,pitch:ari.state.lookPitch,reach:ari.state.reach}),
+      resources:()=>({simulationTime:clock,physicsTicks:sim.world.stepnumber,physicsBodies:sim.world.bodies.length,
+        householdProps:handling.props.entries.size,geometries:renderer.info.memory?.geometries??null,
+        textures:renderer.info.memory?.textures??null,programs:renderer.info.programs?.length??null,
+        pixelScale,sceneChildren:scene.children.length}),
+      joints:ari.measureJoints,interaction:()=>gesture?{id:gesture.a.id,kind:gesture.a.kind,time:gesture.time,contact:gesture.applied,stroke:gesture.stroke??0,target:reach.toArray()}:null,soles,estimatedBodyCenter,fixtureContact:()=>lastFixtureContact,fixtureReach:()=>gesture?.a.control?{
       id:gesture.a.id,time:gesture.time,pad:ari.getIndexPad(pos,gesture.leftHand).toArray(),target:gesture.a.control.point().toArray(),
       stroke:gesture.stroke??0,applied:gesture.applied}:null,heldPose,setDownGaps:id=>handling.props.entries.get(id)?.setDownGapsMm,blinkCycle:()=>({...blinkCycle}),itemSupport:id=>{
       const body=handling.props.entries.get(id).body;

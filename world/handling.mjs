@@ -172,14 +172,20 @@ export function createHandling(sim,scene,kit){
       position.y+=placementLift;
       if(gesture?.a.kind==='put'&&!gesture.applied){
         if(!gesture.startedPlace){
-          placeStart.copy(o.mesh.position);placeStartQ.copy(o.mesh.quaternion);gesture.startedPlace=true;
+          placeStart.copy(o.mesh.position);placeStartQ.copy(o.mesh.quaternion);
+          // The lowest corner of an inclined handle or bowl must clear the top
+          // before the hand can carry it across the counter edge.
+          let lowest=-o.spec.size[1]/2;
+          for(const sample of o.sweep)lowest=Math.min(lowest,axis.copy(sample).applyQuaternion(placeStartQ).y);
+          gesture.clearance=Math.max(placeStart.y,gesture.a.y-lowest)+.053;
+          gesture.startedPlace=true;
         }
         const t=gesture.time,goal=gesture.a.target,across=smooth(t,.27,.69);
-        const clearance=Math.max(placeStart.y,goal.y)+.053;
+        const clearance=gesture.clearance;
         position.lerpVectors(placeStart,goal,across);
         position.y=T.MathUtils.lerp(placeStart.y,clearance,smooth(t,0,.26));
         position.y=T.MathUtils.lerp(position.y,goal.y,smooth(t,.70,.96));
-        rotation.copy(placeStartQ).slerp(solvedQ.setFromAxisAngle(up,gesture.a.yaw??0),across);
+        rotation.copy(placeStartQ).slerp(solvedQ.setFromAxisAngle(up,gesture.a.yaw??0),smooth(t,.16,.56));
       }
       if(o.id==='ladle'){
         // Once the bowl clears a counter edge, finish the turn from the last

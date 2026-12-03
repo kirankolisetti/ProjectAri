@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 
 const source=new URL('../character/ari.glb',import.meta.url);
-const [destination,reportFile]=process.argv.slice(2);
+const [destination,reportFile,heroFile]=process.argv.slice(2);
 if (!destination || resolve(destination)===fileURLToPath(source)) {
   throw Error('Supply a separate output GLB path for the animation edition.');
 }
@@ -73,6 +73,13 @@ const clips=[
     holding:true,sip:smooth(t,1.05,1.9)*(1-smooth(t,2.5,3.35))
   })}
 ];
+if(heroFile){
+  const recording=JSON.parse(await readFile(heroFile,'utf8'));
+  assert.equal(recording.hz,30);
+  assert.ok(recording.frames.length>1 && recording.events.some(e=>e.name==='hero clockwise'&&e.outcome==='complete'),
+    'Hero recording must contain a completed gameplay route');
+  clips.push({name:'Tumbler, sofa, sip, rise and set down',duration:(recording.frames.length-1)/30,recording});
+}
 const validation=[],jointAudit={};
 const angleA=new T.Quaternion(),angleB=new T.Quaternion();
 function rotationDistance(track,index,other) {
@@ -84,7 +91,10 @@ for(const clip of clips) {
   const nodeId=o=>loaded.parser.associations.get(o).nodes;
   // A carry clip begins with an established grip, just as it does after the
   // gameplay pickup has latched. Seated and walking clips begin standing.
-  for(let i=0;i<60;i++)ari.update(1/60,clip.options(0));
+  if(clip.recording){
+    assert.deepEqual(clip.recording.bones,skin.skeleton.bones.map(b=>b.name));
+    assert.deepEqual(clip.recording.morphs,skin.morphTargetDictionary);
+  }else for(let i=0;i<60;i++)ari.update(1/60,clip.options(0));
   const tracks=[];
   const samples=[];
   for(const bone of skin.skeleton.bones) {
@@ -94,12 +104,21 @@ for(const clip of clips) {
     if(bone.name.endsWith('Hips')) tracks.push({node,path:'translation',read:()=>bone.position.toArray(),
       rest:model.nodes[node].translation||[0,0,0],values:[]});
   }
+  if(clip.recording)tracks.push({node:root,path:'rotation',read:()=>ari.root.quaternion.toArray(),rest:[0,0,0,1],values:[]});
   tracks.push({node:root,path:'translation',read:()=>ari.root.position.toArray(),rest:[0,0,0],values:[]});
   tracks.push({node:nodeId(skin),path:'weights',read:()=>skin.morphTargetInfluences.slice(),
     rest:skin.morphTargetInfluences.map(()=>0),values:[]});
   const times=[],frames=Math.round(clip.duration*30);
   for(let frame=0;frame<=frames;frame++) {
-    if(frame) for(let sub=0;sub<2;sub++) {
+    const live=clip.recording?.frames[frame];
+    if(live){
+      ari.root.position.fromArray(live.root);
+      ari.root.quaternion.fromArray(live.root,3).normalize();
+      for(const [i,bone] of skin.skeleton.bones.entries()){
+        bone.position.fromArray(live.b[i]);bone.quaternion.fromArray(live.b[i],3).normalize();
+      }
+      skin.morphTargetInfluences.splice(0,live.m.length,...live.m);
+    }else if(frame) for(let sub=0;sub<2;sub++) {
       const options=clip.options((frame-1)/30+(sub+1)/60);
       ari.root.position.z+=(options.speed||0)/60;
       ari.update(1/60,options);
@@ -114,7 +133,9 @@ for(const clip of clips) {
       track.values.push(...v);
     }
     ari.root.updateMatrixWorld(true);
-    samples.push({time:frame/30, joints:skin.skeleton.bones.map(bone=>({
+    samples.push({time:frame/30, joints:live?live.j.map(j=>({
+      position:new T.Vector3().fromArray(j),rotation:new T.Quaternion().fromArray(j,3).normalize()
+    })):skin.skeleton.bones.map(bone=>({
       position:bone.getWorldPosition(new T.Vector3()), rotation:bone.getWorldQuaternion(new T.Quaternion())
     })), weights:skin.morphTargetInfluences.slice()});
   }
@@ -122,7 +143,7 @@ for(const clip of clips) {
   const anim={name:clip.name,samplers:[],channels:[]};
   for(const {node,path,rest,values} of tracks) {
     const stored=values.some((v,i)=>Math.abs(v-rest[i%rest.length])>=1e-7);
-    if(reportFile && path==='rotation'){
+    if(reportFile && path==='rotation' && node!==root){
       const joint=model.nodes[node].name.replace(/^mixamorig:?/,'');
       let excursion=0,increment=0;
       for(let i=4;i<values.length;i+=4){

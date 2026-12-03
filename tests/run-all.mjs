@@ -21,6 +21,9 @@ for(const hz of ['30','60','120']) {
   run('tests/tour.mjs',['posture',hz]);
   run('tests/tour.mjs',['handling',hz]);
 }
+for(const hz of ['30','60','120','variable']){
+  for(const path of ['hero','ladle'])run('tests/endurance-local.mjs',['-',path],{ENDURANCE_HZ:hz});
+}
 run('tests/tour.mjs',['handling','variable']);
 run('tests/tour.mjs',['apartment','variable']);
 for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){

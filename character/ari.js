@@ -360,7 +360,9 @@ function createMotion(root, skin) {
     feetAnchored=plantForSeat;
     const p = state.phase*tau, moving = state.walk, sit = state.sitting;
     const seatHeight = Number.isFinite(options.seatHeight) ? options.seatHeight : .46;
-    const breath = Math.sin(state.clock*1.71);
+    // Integrate breathing phase so changing pace or taking support never restarts the cycle.
+    state.breathPhase+=dt*(1.71+.57*moving+.34*smoothstep(speed,1.5,2.7));
+    const breath=Math.sin(state.breathPhase)*(1-.32*Math.max(state.reach,lift,Math.min(1,sit)));
     if(options.reachTarget?.isVector3) {
       lastReachTarget.copy(options.reachTarget);
       hasReachTarget=true;
@@ -371,7 +373,11 @@ function createMotion(root, skin) {
     // an interrupted reach, including when the original target disappears.
     state.crouch=Math.max(lowTarget*smoothstep(state.reach,0,.90)*(1-sit),state.crouch-1.95*dt);
     const crouch=state.crouch;
-    const lowGrip=options.objectGrip&&hasReachTarget?1-smoothstep(lastReachTarget.y-worldPos.y,.10,.28):0;
+    const gripHeight=hasReachTarget?lastReachTarget.y-worldPos.y:Infinity;
+    // A thin housing flat on the tile puts the socket below the rim of a
+    // fallen cup. Supply that difference with the legs while both soles plant.
+    const lowGrip=options.objectGrip ? (1-smoothstep(gripHeight,.10,.28))*
+      (.079+.045*(1-smoothstep(gripHeight,.015,.065))) : 0;
     state.lowGrip=damp(state.lowGrip||0,lowGrip,12,dt);
     const riseLoad=clamp(options.riseLoad||0,0,1);
     const seatHinge=plantForSeat?Math.max(Math.sin(Math.PI*seated),riseLoad):0;
@@ -396,7 +402,7 @@ function createMotion(root, skin) {
     const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12)
       + .005*smoothstep(sink,.008,.035) + .004*smoothstep(sink,.039,.055);
     const splitFloor = options.floorAt ? Math.abs(limbs[0].groundY-limbs[1].groundY)*.47 : 0;
-    const thighHeight = -splitFloor-.019*(options.objectGrip?.sockets.length===2?options.objectGrip.closure:0)+lerp(uprightHip,seatHeight+seatOffset-sink+.008*recline,sit) - (standingHip-.396*scale+.079*state.lowGrip)*crouch;
+    const thighHeight = -splitFloor-.019*(options.objectGrip?.sockets.length===2?options.objectGrip.closure:0)+lerp(uprightHip,seatHeight+seatOffset-sink+.008*recline,sit) - (standingHip-.396*scale+state.lowGrip)*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
@@ -416,6 +422,7 @@ function createMotion(root, skin) {
     const burden=object?.sockets.length===2 ? object.closure : 0;
     state.lookYaw=damp(state.lookYaw,clamp(options.lookYaw||0,-.72,.72),13,dt);
     state.lookPitch=damp(state.lookPitch,clamp(options.lookPitch||0,-.45,.52),13,dt);
+    state.attention=damp(state.attention,options.attending?1:0,14,dt);
     const glance=state.lookYaw*(1-Math.max(state.reach,lift));
     const gazeFollow=.12*glance*smoothstep(Math.abs(glance),.24,.58);
     const bend = .105*burden+.036*moving + sit*.072 - .37*recline + .54*seatHinge + state.reach*.049 + counterLean + 1.13*crouch;
@@ -779,7 +786,7 @@ function createMotion(root, skin) {
     state.groundMid=(limbs[0].groundY+limbs[1].groundY)/2;
     state.blinkTime -= dt;
     state.blinkAge += dt;
-    if (state.blinkTime<=0) {
+    if (state.blinkTime<=0 && (!options.preciseContact || state.blinkTime<-.32)) {
       state.blinkAge = 0;
       state.blinkTime = 3.4+.65*Math.sin(state.clock*1.3);
     }
@@ -788,12 +795,15 @@ function createMotion(root, skin) {
     for (const mesh of faceParts) {
       const map = mesh.morphTargetDictionary, weights = mesh.morphTargetInfluences;
       weights[map.Blink] = blink;
-      if (map.Focus!==undefined) weights[map.Focus] = state.reach*.25;
+      if (map.Focus!==undefined) weights[map.Focus] = Math.max(state.reach*.25,state.attention*.16);
       if (map.Warmth!==undefined) weights[map.Warmth] = sit*.12;
       if (map.LookLeft!==undefined) {
-        weights[map.LookLeft] = clamp(gazeYaw*1.7,0,1)*(1-blink);
-        weights[map.LookRight] = clamp(-gazeYaw*1.7,0,1)*(1-blink);
-        weights[map.LookDown] = clamp(gazePitch*1.7,0,1)*(1-blink);
+        // A small ocular lead is gradually handed to the head and neck.
+        const ocularYaw=gazeYaw+state.attention*.42*(clamp(options.lookYaw||0,-.72,.72)-state.lookYaw);
+        const ocularPitch=gazePitch+state.attention*.50*(clamp(options.lookPitch||0,-.45,.52)-state.lookPitch);
+        weights[map.LookLeft] = clamp(ocularYaw*1.7,0,1)*(1-blink);
+        weights[map.LookRight] = clamp(-ocularYaw*1.7,0,1)*(1-blink);
+        weights[map.LookDown] = clamp(ocularPitch*1.7,0,1)*(1-blink);
       }
     }
     costume.updateWorldMatrix(true,true);
@@ -842,7 +852,7 @@ function createMotion(root, skin) {
     rotation.copy(handWorldRotation).multiply(gripHand.bindHandInverse).multiply(gripHand.gripToBind);
   }
   function reset() {
-    Object.assign(state,{clock:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
+    Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
     approachingLadle=false;
     for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}

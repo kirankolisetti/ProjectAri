@@ -1,7 +1,10 @@
 import { runHandlingTour } from './handling-tour.mjs';
 import { runPostureTour } from './posture-tour.mjs';
 // This runner uses the same game, WebGL context and controls as the play page.
-runSmokeTest();
+const selectedScenario=document.documentElement.dataset.endurance || new URLSearchParams(location.search).get('scenario');
+if(selectedScenario==='endurance'||selectedScenario==='endurance-baseline'){
+  import('./endurance-page.mjs').then(({startEndurance})=>startEndurance(selectedScenario));
+}else runSmokeTest();
 
 async function runSmokeTest() {
   const status = document.getElementById('qa-status');
