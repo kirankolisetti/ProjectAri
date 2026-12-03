@@ -15,6 +15,20 @@ The starting revision was `c36f44cae6cf1af5b7fd6644d18bf50c572be6ce`. The player
 | Blender desktop access | Pass | Blender 4.0.1 imported the animated GLB from macOS Terminal in 0.24 s. The isolated command session had no default Metal device. The desktop launcher supplies the working execution context. |
 | Blender playback | Pass | Desktop Blender 4.0.1 evaluated all six imported actions. The corrected review selected the face mesh `Skin.001` and compared all 52 joint positions and six facial weights on each of the 817 frames of the 27.2 s tumbler sequence. Maximum errors were 0.04211 mm in joint position and 0.00007876 in facial weight, within the respective 0.1 mm and 0.0001 limits. |
 
+## Walking head shake
+
+The December 3 desktop recording captured Ari's inputs up to a viewport change 34.73 seconds into warm-up. Replaying its first 11 seconds reproduced the shake before the sofa interaction. Small diagonal corrections changed the body heading immediately, the turn rate added a second twist to the neck, and the head also followed the instantaneous key direction. The player now eases its facing toward the direction of travel, filters the turn contribution through the torso and neck, and anticipates turns from actual travel velocity. Explicit interaction targets and first-person look retain their own gaze controls.
+
+The same recorded inputs drove both revisions at each frame rate. A reversal means two consecutive yaw steps in opposite directions, each exceeding 2°. The measurement excludes frames below 0.6 m/s or with an interaction gaze target. These are replay measurements on the game rig.
+
+| Replay rate | Qualifying moving frames | Head reversals before → after | Head relative to chest before → after |
+| --- | ---: | ---: | ---: |
+| 30 Hz | 195 | 99 → 1 | 71 → 0 |
+| 60 Hz | 408 | 118 → 0 | 41 → 0 |
+| 120 Hz | 856 | 136 → 0 | 11 → 0 |
+
+At 60 Hz the largest immediate head reversal fell from 35.10° to 0.43°. The follow camera stayed below the 2° reversal threshold in both runs. A separate keyboard regression alternates diagonal corrections during a forward walk at 30, 60 and 120 Hz. The short replay checks the reported motion defect. The physical foreground and Blender results below and in the gate table were collected before this correction.
+
 ## Foreground Chrome measurements
 
 Chrome 158 on the Apple M1 Max used ANGLE Metal, WebGL 2 and a 1440 × 720 CSS-pixel game viewport at device pixel ratio 2. Both measurements below cover the first ten-minute block after five minutes of warm-up. A late callback exceeded 25 ms.

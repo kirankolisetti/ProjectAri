@@ -165,6 +165,31 @@ assert.equal(snap().bones, 52);
 element('start').dispatchEvent(new Event('click'));
 ticks(3);
 assert.equal(snap().state, 'playing');
+// Slight diagonal corrections on a forward walk must not throw the skull left and right.
+{
+  const head=gripBone('Head'), forward=new T.Vector3(), orientation=new T.Quaternion();
+  const from=player();
+  let lastYaw, lastStep=0, peakReversal=0;
+  press('KeyW',true);
+  for(let frame=0;frame<1.5*doorHz;frame++){
+    const t=frame/doorHz;
+    press('KeyD',t>=.25 && Math.floor((t-.25)*30+1e-8)%2===0);
+    ticks(1,doorHz);
+    forward.set(0,0,1).applyQuaternion(head.getWorldQuaternion(orientation));
+    const yaw=Math.atan2(forward.x,forward.z);
+    if(lastYaw!==undefined){
+      const step=Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw));
+      if(step*lastStep<0)peakReversal=Math.max(peakReversal,Math.min(Math.abs(step),Math.abs(lastStep)));
+      lastStep=step;
+    }
+    lastYaw=yaw;
+  }
+  press('KeyW',false);press('KeyD',false);
+  assert.ok(Math.hypot(player().x-from.x,player().z-from.z)>.7,'Steering test must walk across the room');
+  assert.ok(T.MathUtils.radToDeg(peakReversal)*doorHz<90,'Rapid opposing head turns during a walk at '+doorHz+' Hz');
+  console.log('PASS walking head stability during alternating keyboard corrections at '+doorHz+' Hz');
+  tap('Escape');element('reset').click();ticks(3);
+}
 tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 67);
 tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 56);
 tap('Escape'); assert.equal(snap().state, 'paused');

@@ -245,7 +245,7 @@ function createMotion(root, skin) {
   const gripWrist=vector(), handWorldRotation=quaternion();
   const faceParts = [];
   root.traverse(mesh => { if (mesh.morphTargetDictionary) faceParts.push(mesh); });
-  const state = { clock: 0, phase: .005, walk: 0, sitting: 0, reach: 0, crouch:0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
+  const state = { clock: 0, phase: .005, walk: 0, turn: 0, sitting: 0, reach: 0, crouch:0, hold: 0, blinkTime: 2.7, blinkAge: 1 };
   const target = vector(), localTarget = vector(), direction = vector(0,0,1), previous = vector();
   const worldPos = vector(), deltaMove = vector(), inverseQ = quaternion(), q = quaternion(), euler = new THREE.Euler(0,0,0,'YXZ');
   const lip = vector(), otherEye = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
@@ -381,7 +381,9 @@ function createMotion(root, skin) {
     state.lowGrip=damp(state.lowGrip||0,lowGrip,12,dt);
     const riseLoad=clamp(options.riseLoad||0,0,1);
     const seatHinge=plantForSeat?Math.max(Math.sin(Math.PI*seated),riseLoad):0;
-    const turn = clamp(Number(options.turnRate) || 0,-3,3) / 3;
+    // The pelvis and spine follow sustained turns without snapping on alternating steering inputs.
+    state.turn = damp(state.turn,clamp(Number(options.turnRate)||0,-3,3)/3,7,dt);
+    const turn = state.turn;
     const sway = -Math.sin(p-.09)*moving;
     const strideDrop=.012*smoothstep(speed,.7,1.38)*(1-smoothstep(speed,1.7,2.45));
     const walkBase = scale*(.977-strideDrop-.038*smoothstep(speed,1.15,2.32)-.013*Math.cos(2*p-.12));
@@ -448,8 +450,8 @@ function createMotion(root, skin) {
     }
     // Bridge chest and skull through the lower cervical link as the chest tips.
     // The global gaze target continues to steer the head independently.
-    rotate(named.Neck, q.setFromEuler(headEuler.set(gazePitch*.4+.69*crouch+.43*(bend-1.13*crouch),gazeYaw*.45+.16*turn,0,'YXZ')));
-    rotate(head, q.setFromEuler(headEuler.set(gazePitch+.014*Math.sin(p)*moving+.42*crouch,gazeYaw+.25*turn,-.012*sway,'YXZ')));
+    rotate(named.Neck, q.setFromEuler(headEuler.set(gazePitch*.4+.69*crouch+.43*(bend-1.13*crouch),gazeYaw*.45+.035*turn,0,'YXZ')));
+    rotate(head, q.setFromEuler(headEuler.set(gazePitch+.014*Math.sin(p)*moving+.42*crouch,gazeYaw+.065*turn,-.012*sway,'YXZ')));
     if(sip>0){
       // This vertex is the center of the fitted lower lip. The 38 mm rim rolls
       // around it after the lift finishes, keeping the glass outside the face.
@@ -852,7 +854,7 @@ function createMotion(root, skin) {
     rotation.copy(handWorldRotation).multiply(gripHand.bindHandInverse).multiply(gripHand.gripToBind);
   }
   function reset() {
-    Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
+    Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,turn:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
     approachingLadle=false;
     for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}

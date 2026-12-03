@@ -314,7 +314,11 @@ function move(dt,pad){
     const freeLook=.64*(1-T.MathUtils.smoothstep(p.speed,.035,.35))
     if(Math.abs(offset)>freeLook)face(heading-Math.sign(offset)*freeLook,dt)
   }
-  else if(p.speed>.035)face(Math.atan2(p.vx,p.vz),dt)
+  else if(p.speed>.035){
+    const travelYaw=Math.atan2(p.vx,p.vz)
+    // Short steering corrections change travel immediately. Let the body settle into the turn.
+    face(task ? travelYaw : bodyYaw+damp(0,angleDiff(bodyYaw,travelYaw),8,dt),dt)
+  }
   else if(manual&&handling.bulky)face(Math.atan2(dx,dz),dt)
   let y=damp(ari.root.position.y,ari.state.groundMid??p.y,12,dt),xx=p.x,zz=p.z,riseLoad=0
   if(seat){
@@ -387,9 +391,10 @@ function move(dt,pad){
     const visible=1-T.MathUtils.smoothstep(Math.abs(horizontal),1.35,2.5)
     lookYaw=horizontal*visible
     lookPitch=Math.atan2(eye.y-(attended.y??intention?.seatHeight??1.04),Math.hypot(dx,dz))*visible
-  }else if(!firstPerson && manual && !seat && !gesture && !task){
-    const next=angleDiff(bodyYaw,Math.atan2(dx,dz))
-    lookYaw=.46*next*(1-T.MathUtils.smoothstep(Math.abs(next),1.6,2.7))
+  }else if(!firstPerson && manual && p.speed>.09 && !seat && !gesture && !task){
+    // Lead a genuine change of travel direction rather than looking at each key transition.
+    const next=angleDiff(bodyYaw,Math.atan2(p.vx,p.vz))
+    lookYaw=.30*next*(1-T.MathUtils.smoothstep(Math.abs(next),1.6,2.7))
   }
   ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
     lookYaw,lookPitch,attending:Boolean(attendedId),preciseContact:Boolean(takingCup || gesture && !gesture.applied || sipAmount>.78),
