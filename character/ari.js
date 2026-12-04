@@ -949,6 +949,31 @@ export function measureTumblerGrip(skin, center, rotation) {
   return {padErrorMm:padError*1000,penetrationMm:penetration*1000,oppositionDeg:opposition};
 }
 
+function clipIrisAtLids(eyes) {
+  const lashUV = eyes?.material.userData.lashUV;
+  if (lashUV === undefined) return;
+  const blink = {value: 0};
+  eyes.material.onBeforeCompile = shader => {
+    shader.uniforms.ariEyeBlink = blink;
+    shader.uniforms.ariLashUV = {value: lashUV};
+    // The mesh narrows as the lids meet. Sample the portion of the iris
+    // still exposed, so its pupil keeps its round shape during the blink.
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `
+      #include <common>
+      uniform float ariEyeBlink;
+      uniform float ariLashUV;
+    `).replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      #ifdef USE_MAP
+        vMapUv.y = mix(vMapUv.y, ariLashUV, ariEyeBlink);
+      #endif
+    `);
+  };
+  eyes.onBeforeRender = () => {
+    blink.value = eyes.morphTargetInfluences[eyes.morphTargetDictionary.Blink];
+  };
+}
+
 async function applyClosedLids(skin,parser) {
   const settings=skin.material.userData.closedLids;
   if(!settings)return;
@@ -989,6 +1014,7 @@ export async function createAri() {
   if (!skin?.isSkinnedMesh || skin.skeleton.bones.length!==52) throw Error('Ari’s purchased skeleton could not be loaded.');
   if (!skin.userData.anatomy) throw Error('This build needs the 5 ft 8 in Ari model. Rebuild character/ari.glb with character/build_character.py.');
   await applyClosedLids(skin,model.parser);
+  clipIrisAtLids(model.scene.getObjectByName('AriEyes'));
   finishMaterials(model.scene);
   return createMotion(root,skin);
 }

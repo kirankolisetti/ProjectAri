@@ -14,7 +14,11 @@ from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
-from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_finger_weights, fit_jaw, fit_neck_and_shoulders, portrait_chart, scalp_hair, surface_material, tessellate)
+from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_finger_weights,
+                           fit_jaw, fit_neck_and_shoulders, portrait_chart, refine_facial_planes,
+                           scalp_hair, surface_material, tessellate)
+from portrait_eyes import add_eyes
+from hand_surface import hand_landmarks
 
 COMP = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}
 SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -317,14 +321,16 @@ def main():
     fit_finger_weights(attrs,stock)
     fit_jaw(attrs,faces)
     fit_neck_and_shoulders(attrs,faces)
+    refine_facial_planes(attrs,faces)
     p=attrs['POSITION']
     height=68*.0254
     scale=height/np.ptp(p[:,1])
     out.j['scenes']=[dict(nodes=[53],name='Ari',extras=dict(sourceRigSha256=STOCK_SHA,joints=52))]
     skin,skin_faces=portrait_chart(attrs,faces)
+    hand_frames = hand_landmarks(stock)
     with Image.open(assets/'ari-reference.jpg') as body_photo:
-        skin_mat=surface_material(out,atlas,skin,skin_faces,False,body_photo)
-    skin,skin_faces=apply_body_chart(skin,skin_faces)
+        skin_mat=surface_material(out,atlas,skin,skin_faces,False,body_photo,hand_frames)
+    skin,skin_faces=apply_body_chart(skin,skin_faces,hand_frames)
     # Pick anchors on the final indexed skin that the game actually deforms.
     p=skin['POSITION']
     def marker(x,y,z):
@@ -333,6 +339,7 @@ def main():
                  scalp=int(np.argmax(p[:,1])),eyes=[marker(-.0375,1.7556,.1251),marker(.0375,1.7556,.1251)],
                  lowerLip=marker(0,1.678,.151),neckRange=[float(v*scale) for v in (1.53,1.65)])
     add_surface(out,skin,skin_faces,'Skin',skin_mat,anatomy=anatomy)
+    add_eyes(out, skin, skin_faces, atlas)
     add_clothes(out,attrs,faces)
 
     a,f=scalp_hair(attrs,faces)

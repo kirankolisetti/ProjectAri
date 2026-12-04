@@ -12,7 +12,7 @@ Ari is 5′8″ (1.7272 m) barefoot from sole to scalp in the bind pose. Build t
 python3 character/build_character.py --stock /path/to/MaleBasemesh.zip
 ```
 
-This creates `character/ari.glb`. You can also copy the GLB supplied in the private 5′8″ build to that path. Its textures, skin weights, skeleton and facial shape keys are embedded. For visual inspection in Blender, use **File → Import → glTF 2.0** and switch to Material Preview. The standalone apartment HTML contains the same model.
+This creates `character/ari.glb` with the fitted eyes and eyelids, portrait skin and hair, and textured palms and fingernails. Rebuild from the purchased archive to upgrade an older private GLB. The current private playtest package already contains the rebuilt character. Its textures, skin weights, skeleton and facial shape keys are embedded. For visual inspection in Blender, use **File → Import → glTF 2.0** and switch to Material Preview. The standalone apartment HTML contains the same model.
 
 For an editable copy with five clips, run `node tools/export_motion.mjs Ari-5ft8-Motion.glb`. The export samples the game rig during idle, walking, a floor reach, a sofa transfer and a sip. Each clip can be selected in Blender’s Action Editor. The exporter replays all 593 frames and checks each joint’s world position and rotation, along with the facial morph weights. [Biomechanics review](docs/biomechanics-review.md)
 
@@ -46,6 +46,8 @@ python3 tools/pack.py
 ```
 
 This produces a static `dist/` folder and a standalone `Aris-Apartment.html` one level above the source folder. To work on the original ES modules, serve the project directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`.
+
+For a close-up, open [Ari’s appearance](./appearance.html) on the local server. Orbit from the face to either profile or the nape. Switch between apartment lighting and a moving neutral light, change the gaze and trigger a blink. The hand views show both sides of the exported skin in its bind pose. Choose **Enter apartment** to check the same character sitting, carrying the remote, stirring or drinking. [Matched views from the published build and this revision](docs/evidence/ari-photorealism.jpg)
 
 The local acceptance suite uses Node 22.15 or later.
 

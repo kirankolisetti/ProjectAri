@@ -136,6 +136,7 @@ def write_standalone(path, html):
 
 def build():
     runtime = files()
+    appearance_module = runtime.pop('appearance.mjs')
     index = runtime['index.html'].read_text()
     panel = (ROOT/'tests/browser-smoke-panel.html').read_text()
     if len(ENTRY.findall(index)) != 1:
@@ -150,18 +151,21 @@ def build():
     for name in ['endurance-route.mjs', 'endurance-page.mjs']:
         runtime[name] = ROOT/'tests'/name
     write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
+    runtime['appearance.mjs'] = appearance_module
+    runtime['appearance.html'] = ROOT/'appearance.html'
     for name, path in runtime.items():
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
-    for name in ['motion-review.html', 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
+    for name in ['motion-review.html', 'evidence/ari-photorealism.jpg', 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
                  'evidence/sofa-transfer.webm', 'evidence/live-posture.json']:
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT/'docs'/name, destination)
-    review_link = '<a href="./motion-review.html" style="color:#b3f7c1">Watch the motion comparison</a>'
+    review_link = ('<a href="./appearance.html" style="color:#b3f7c1">Inspect Ari’s appearance</a> · '
+                   '<a href="./motion-review.html" style="color:#b3f7c1">Watch the motion comparison</a>')
     (DIST/'qa.html').write_text(test_page.replace('</aside>', review_link + '</aside>'))
-    print(f'Static site: {DIST} (including qa.html and motion-review.html)')
+    print(f'Static site: {DIST} (including qa.html, appearance.html and motion-review.html)')
 
 if __name__ == '__main__':
     import argparse

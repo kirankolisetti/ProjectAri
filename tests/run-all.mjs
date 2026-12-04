@@ -14,6 +14,7 @@ run('tests/physics.mjs');
 run('tests/walking-continuity.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
+run('tests/eyes.mjs');
 run('tests/biomechanics.mjs');
 run('tests/forward-walk.mjs');
 run('tests/action-joints.mjs');

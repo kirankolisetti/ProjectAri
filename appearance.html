@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ari · Appearance review</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/addons/GLTFLoader.js"}}</script>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #e9e6dd; color: #25332c; font: 15px system-ui,sans-serif }
+    main { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(16rem,1fr) auto; height: 100dvh }
+    header,form { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem clamp(1rem,4vw,2.75rem) }
+    header { border-bottom: 1px solid #bec8bc }
+    h1 { margin: 0; font: 1.4rem Georgia,serif }
+    a { color: #1e563d; font-weight: 650 }
+    .frame { min-height: 0; position: relative; background: #383e38; overflow: hidden }
+    canvas { display: block; width: 100%; height: 100% }
+    #status { position: absolute; bottom: .6rem; left: 1rem; color: white; background: #223127e8; padding: .5rem .8rem }
+    #status:empty { display: none }
+    form { justify-content: flex-start; flex-wrap: wrap; border-top: 1px solid #bec8bc }
+    label { display: grid; gap: .25rem; font-size: .77rem; font-weight: 650 }
+    .orbit { flex: 1 1 9rem; max-width: 19rem }
+    select,button { min-height: 2.2rem; font: inherit; border: 1px solid #a5b4a6; border-radius: .35rem; background: #fafaf6; color: #27362d; padding: .25rem .6rem }
+    button { align-self: end; cursor: pointer }
+    input { min-height: 2.2rem; width: 100%; margin: 0; accent-color: #326844 }
+    @media (max-width: 660px) { form { gap: .5rem .7rem } h1 { font-size: 1.15rem } label,button { flex: 1 1 28% } .orbit { max-width: none } }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Ari’s appearance</h1><a href="./index.html">Enter apartment</a></header>
+  <div class="frame"><canvas id="view" aria-label="Live 3D view of Ari"></canvas><p id="status" role="status">Loading Ari…</p></div>
+  <form aria-label="Appearance controls" onsubmit="return false">
+    <label>View<select id="part"><option value="face">Face</option><option value="neck">Ears and nape</option><option value="Left">Left hand</option><option value="Right">Right hand</option></select></label>
+    <label class="orbit">Orbit<input aria-label="Camera orbit in degrees" id="orbit" type="range" min="-180" max="180" value="0"></label>
+    <label>Light<select id="light"><option value="room">Apartment</option><option value="left">Left</option><option value="right">Right</option><option value="sweep">Moving light</option></select></label>
+    <label>Gaze<select id="gaze"><option value="ahead">Ahead</option><option value="left">Left</option><option value="right">Right</option><option value="down">Down</option></select></label>
+    <button id="blink" type="button">Blink</button>
+  </form>
+</main>
+<script type="module" src="./appearance.mjs"></script>
+</body>
+</html>
