@@ -185,19 +185,21 @@ export class ApartmentSimulation {
 
   // Height of a walkable surface directly below a sole sample. The body
   // cylinder can already overlap a threshold while a trailing foot is on tile.
-  supportHeightAt(x, z, maximum, approach=0) {
+  supportHeightAt(x, z, maximum, approach=0, filter='blocksPlayer', radius=0) {
     let height = 0;
     for (const box of this.boxes) {
       const top = box.y + box.h/2;
-      if (!box.enabled || !box.blocksPlayer || top <= height || top > maximum) continue;
+      if (!box.enabled || !box[filter] || top <= height || top > maximum) continue;
       const dx=x-box.x, dz=z-box.z;
       const ex=Math.max(0,Math.abs(box.cos*dx-box.sin*dz)-box.w/2);
       const ez=Math.max(0,Math.abs(box.sin*dx+box.cos*dz)-box.d/2);
-      if(ex===0 && ez===0){height=top;continue;}
+      if(ex>approach+radius || ez>approach+radius)continue;
+      const edge=Math.max(0,Math.hypot(ex,ez)-radius);
+      if(edge===0){height=top;continue;}
       // Raise the swing foot smoothly before the edge and lower it beyond
       // the edge. Geometric queries use approach=0 and see the exact tread.
-      if(approach>0 && ex<approach && ez<approach){
-        const t=Math.min(1,Math.hypot(ex,ez)/approach);
+      if(edge<approach){
+        const t=edge/approach;
         height=Math.max(height,top*(1-t*t*(3-2*t)));
       }
     }

@@ -20,13 +20,22 @@ function seatMeasures(frames, id) {
   const active=frames.filter(p=>p.seat===id);
   const first=active.findIndex(p=>p.seatAmount>0), last=active.findIndex(p=>p.seatAmount===1);
   if(first<0 || last<=first) throw Error('Missing descent or settled frame for '+id);
-  // Include the first unseated frames so releasing the foot locks cannot hide a pop.
-  const transfer=frames.slice(frames.indexOf(active[Math.max(0,first-1)]));
+  const lastLoaded=active.findLastIndex(p=>p.seatAmount>0);
+  const transfer=active.slice(Math.max(0,first-1),lastLoaded+2);
   const ref=transfer[0], rest=active[last];
   const drift=Math.max(...transfer.flatMap(p=>p.feet.map((foot,i)=>horizontal(foot,ref.feet[i]))));
+  const approach=active.findLastIndex((p,i)=>i<first && p.seatFootwork===0);
+  if(approach<0)throw Error('Missing initial footprints for '+id);
+  const entry=active[approach],steps=active.filter(p=>p.seatFootwork>0 && p.seatFootwork<1);
+  // Only the swing foot travels. Test the other heel against its original or
+  // final footprint until both feet are back on the floor after the rise.
+  const supportDrift=Math.max(...steps.map(p=>p.seatFootwork<.5 ?
+    distance(p.feet[1],entry.feet[1]):distance(p.feet[0],rest.feet[0])));
+  const returnDrift=Math.max(...frames.at(-1).feet.map((f,i)=>horizontal(f,entry.feet[i])));
   const transition=transfer.filter(p=>p.seatAmount>.08 && p.seatAmount<.92);
   const lean=Math.max(...transition.map(trunkPitch))-trunkPitch(ref);
   return {turnRemainingAtDescentDeg:round(yawGap(active[first].yaw,rest.yaw)), peakFootExcursionCm:round(drift*100),
+    supportDriftCm:round(supportDrift*100),returnDriftCm:round(returnDrift*100),
     forwardHingeDeg:round(lean), seatedHipHeightCm:round(rest.hips[1]*100)};
 }
 
@@ -166,12 +175,13 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     lowering>38 && Math.abs(palmGap-5.72)<1 && socketMm<10 && supportBeforeLiftMs>=30 && closure>.99 && braceGap<10);
 
   async function seat(id) {
-    let cue, dent, untouched;
+    let cue, dent, untouched, knees;
     const frames=await observe('Sit, settle and stand at the '+id,id,async()=>{
       await interactWith(id);
       await until(()=>snap().seat===id && snap().seatAmount===1,4500,'Did not reach '+id);
       await delay(460);
       dent=window.apartmentQA.surfaceTravel(id);
+      knees=window.apartmentQA.joints().sides.map(s=>s.kneeFlex);
       untouched=window.apartmentQA.surfaceTravel(id==='bed'?'sofa':'bed');
       await delay(80);cue=pose();tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
       await delay(360);
@@ -182,8 +192,9 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
       dent.top>(id==='sofa'?.048:.03) && dent.top<.075 && remaining.top<.003 && untouched.top<.001 &&
       (id==='sofa'?(pitch < -12 && pitch > -30 && dent.back>.016):(Math.abs(pitch)<7 && dent.back===0)));
     const m=seatMeasures(frames,id);
-    assess('Align and keep both feet planted on the '+id+' transfer',m,
-      m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.forwardHingeDeg>10 && snap().held);
+    assess('Align, step into stance and keep both feet planted on the '+id+' transfer',{...m,knees},
+      m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.supportDriftCm<2 && m.returnDriftCm<3 &&
+      knees.every(k=>k>55 && k<115) && m.forwardHingeDeg>10 && snap().held);
     const firstLift=frames.find(p=>p.time>cue.time && p.seatAmount<1);
     const timing=firstLift?.riseMeasurement;
     const lean=timing?.samples?timing.maxPitch-trunkPitch(cue):0;

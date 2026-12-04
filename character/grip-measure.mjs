@@ -16,7 +16,7 @@ export function createPickupSupport(skin) {
     if(digit)(pads[digit[1]==='Right'?0:1][digit[2]+digit[3]]??=[]).push(i);
   }
   const point=new T.Vector3(), local=new T.Vector3(), inv=new T.Quaternion(), frameInv=new T.Quaternion();
-  return function hasSupport(id,center,rotation,sockets,frame) {
+  function hasGripSupport(id,center,rotation,sockets,frame) {
     if(sockets.length!==(id==='box'?2:1))return false;
     inv.copy(rotation).invert();frameInv.copy(frame).invert();
     const hook=id==='bucket'||id==='case'||id==='box',flat=id==='remote'||id==='book';
@@ -55,7 +55,40 @@ export function createPickupSupport(skin) {
       if(count<3 || (!hook && !flat && !opposed))return false;
     }
     return true;
-  };
+  }
+
+  const starts=new Float64Array(5),ends=new Float64Array(5),curl=new Float64Array(5);
+  let samplingCup=false;
+  function resetCupClosure(){if(samplingCup)curl.fill(0);samplingCup=false;}
+  function cupClosure(grip,limb,dt){
+    if(grip.amount<.93){resetCupClosure();return curl;}
+    limb.hand.updateWorldMatrix(true,true);
+    skin.updateWorldMatrix(true,false);
+    inv.copy(grip.rotation).invert();
+    for(const [digit,name] of fingers.entries()){
+      let gap=Infinity;
+      for(const index of pads[0][name+'3']){
+        skin.getVertexPosition(index,point).applyMatrix4(skin.matrixWorld).sub(grip.position).applyQuaternion(inv);
+        const height=T.MathUtils.clamp(point.y,-.055,.052);
+        const radial=Math.hypot(point.x,point.z)-(.031+.006*(height+.055)/.107);
+        gap=Math.min(gap,point.y===height?radial:Math.hypot(Math.max(0,radial),point.y-height));
+      }
+      if(!samplingCup){
+        let arc=0;
+        for(let j=digit*3;j<digit*3+3;j++)
+          arc=Math.max(arc,limb.fingers[j].local.angleTo(limb.fits.tumbler.pose[j]));
+        starts[digit]=T.MathUtils.clamp(gap*2.8,.01,.25);
+        ends[digit]=Math.min(.97,starts[digit]+.24+arc*.36);
+      }
+      const demand=T.MathUtils.smoothstep(grip.closure,starts[digit],ends[digit]);
+      // The final few millimetres of pad travel take load more slowly.
+      const rate=2.8+5*T.MathUtils.smoothstep(gap,.001,.010);
+      curl[digit]=Math.min(demand,curl[digit]+rate*dt);
+    }
+    samplingCup=true;
+    return curl;
+  }
+  return {hasGripSupport,cupClosure,resetCupClosure};
 }
 
 export function sustainedSupport(gesture,touching) {

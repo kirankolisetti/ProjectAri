@@ -28,6 +28,7 @@ for(const hz of ['30','60','120']) {
 }
 for(const hz of ['30','60','120','variable']){
   for(const path of ['hero','ladle'])run('tests/endurance-local.mjs',['-',path],{ENDURANCE_HZ:hz});
+  run('tests/endurance-feedback.mjs',[hz]);
 }
 run('tests/tour.mjs',['handling','variable']);
 run('tests/tour.mjs',['apartment','variable']);

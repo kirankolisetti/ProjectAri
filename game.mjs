@@ -18,6 +18,7 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.048,48)
 let renderer,display,ari,kit,sim,handling,cupMesh,floorReflection,state='loading'
 let yaw=.45,pitch=.21,firstPerson=false,clock=0,last=0,bodyYaw=Math.PI+.45
 let seat,seatAmount=0,seatAlignedTime=0,standingUp=false,task=null,gesture=null,candidate=null,drag=null
+let seatFootwork=0,seatStepBack=0
 let selectedAction=null
 let riseTime=0,prepareRise=false,riseLeanShown=false
 let sipTime=null,sipAmount=0
@@ -30,7 +31,7 @@ let riseMeasurement=null
 let lastCupContact=null, lastFixtureContact=null
 const fixturePad=new T.Vector3(), fixtureDelta=new T.Quaternion()
 const floorAt=(x,z,approach=0)=>sim.supportHeightAt(x,z,sim.player.y+.16,approach)
-const cupPick={grasp:'tumbler',sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(),rotation:new T.Quaternion(),amount:0,closure:0}
+const cupPick={grasp:'tumbler',padDriven:true,sockets:[new T.Vector3()],frame:new T.Quaternion(),position:new T.Vector3(),rotation:new T.Quaternion(),amount:0,closure:0}
 const cupUp=new T.Vector3(),cupFront=new T.Vector3(),cupSide=new T.Vector3(), cupBasis=new T.Matrix4()
 const cupLatchRotation=new T.Quaternion(),carryRotation=new T.Quaternion(),shoulderForCup=new T.Vector3()
 const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
@@ -60,7 +61,7 @@ function restart(){
   if(!ari||state!=='paused')return
   sim.placePlayer(spawn);sim.spawnTumbler(tumblerSpawn)
   for(const a of actions){a.on=Boolean(a.initial);a.control?.pose(a.momentary?0:Number(a.on));a.onChange?.(a.on,true)}
-  seat=null;gesture=null;task=null;seatAmount=0;standingUp=false;prepareRise=false;riseTime=0
+  seat=null;gesture=null;task=null;seatAmount=0;seatFootwork=0;seatStepBack=0;standingUp=false;prepareRise=false;riseTime=0
   sipTime=null;sipAmount=0;lastCupContact=null;lastFixtureContact=null;riseMeasurement=null
   for(const a of supports)a.support.reset();
   handling.reset();selectedAction=null;
@@ -262,7 +263,11 @@ function interact(){
   task={a,route,age:0,origin:{x:sim.player.x,z:sim.player.z},pickupAt:pickup?new T.Vector3().copy(targetOf(a)):null}
 }
 function beginContact(a,origin){
-  if(a.kind==='seat'){seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0;return}
+  if(a.kind==='seat'){
+    seat=a;standingUp=false;prepareRise=false;riseTime=0;seatAmount=0;seatAlignedTime=0
+    seatFootwork=0;seatStepBack=0
+    return
+  }
   const t=targetOf(a);reach.set(t.x,t.y??1.04,t.z)
   gesture={a,time:0,applied:false,leftHand:Boolean((a.control||a.gripSide)&&(sim.tumbler.held||handling.props.held)),gripSide:a.gripSide?.(sim.player),retreat:a.retreat?.(origin)}
   if(a.control && a.control.type!=='press')gesture.startInverse=a.control.orientation(new T.Quaternion()).invert()
@@ -333,12 +338,24 @@ function move(dt,pad){
     // liftoff. A player reversing a partial descent is already transferring weight.
     if(standingUp && prepareRise)
       riseLoad=T.MathUtils.smoothstep(riseTime,0,.24)*(1-T.MathUtils.smoothstep(riseTime,.30,.72))
-    if((!prepareRise || riseTime>=.24 && riseLeanShown) && (standingUp || seatAmount>0 || seatAlignedTime>=.16 && ari.state.readyToSit))
+    const forwardX=Math.sin(seat.seat.yaw),forwardZ=Math.cos(seat.seat.yaw)
+    if(!standingUp && seatAlignedTime>=.16 && (seatFootwork>0 || ari.state.readyToSit)){
+      if(seatFootwork===0){
+        const edgeDistance=(xx-seat.frontEdge.x)*forwardX+(zz-seat.frontEdge.z)*forwardZ
+        const heelRoom=.105+.35*(seat.seatHeight-.48)
+        seatStepBack=clamp(edgeDistance-heelRoom,0,.30)
+      }
+      seatFootwork=Math.min(1,seatFootwork+dt/.62)
+    }
+    if(standingUp && seatAmount===0)seatFootwork=Math.max(0,seatFootwork-dt/.62)
+    if((!prepareRise || riseTime>=.24 && riseLeanShown) && (standingUp || seatFootwork===1))
       seatAmount=clamp(seatAmount+dt*(standingUp?-.98:1.17),0,1)
     if(standingUp && prepareRise && seatAmount<1 && riseMeasurement?.lift===null)riseMeasurement.lift=clock;
     const t=seatAmount*seatAmount*(3-2*seatAmount)
+    const backing=seatStepBack*T.MathUtils.smoothstep(seatFootwork,0,1)
+    xx-=forwardX*backing;zz-=forwardZ*backing
     xx=T.MathUtils.lerp(xx,seat.seat.x,t);zz=T.MathUtils.lerp(zz,seat.seat.z,t)
-    if(standingUp&&seatAmount===0){seat=null;standingUp=false}
+    if(standingUp&&seatAmount===0&&seatFootwork===0){seat=null;standingUp=false}
   }
   for(const a of supports)a.support.advance(dt,seat===a?seatAmount:0,seat===a?riseLoad:0);
   let reachAmount=0
@@ -375,7 +392,7 @@ function move(dt,pad){
     cupFront.normalize().applyAxisAngle(cupUp,-.65);cupSide.crossVectors(cupUp,cupFront).normalize()
     cupPick.rotation.setFromRotationMatrix(cupBasis.makeBasis(cupSide,cupUp,cupFront))
     cupPick.amount=T.MathUtils.smoothstep(gesture.time,.08,.51)
-    cupPick.closure=T.MathUtils.smoothstep(gesture.time,.41,.72)
+    cupPick.closure=clamp((gesture.time-.40)/.50,0,1)
     objectGrip=cupPick
   }
   const liftingCup=gesture?.a.kind==='cup'&&gesture.applied
@@ -400,7 +417,7 @@ function move(dt,pad){
     const next=angleDiff(bodyYaw,Math.atan2(p.vx,p.vz))
     lookYaw=.30*next*(1-T.MathUtils.smoothstep(Math.abs(next),1.6,2.7))
   }
-  ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatAmount>0,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
+  ari.update(dt,{floorAt,directionalSteps:firstPerson||Boolean(task?.retreat),handleTurn,fixture:gesture?.a.control?.type,objectGrip,carryRotation:liftingCup?carryRotation:null,speed:locked?0:p.speed,seated:seatAmount,riseLoad,plantForSeat:!!seat&&seatFootwork>0,seatFootwork,seatStepBack,seatHeight:seat?.seatHeight??.46,compression:seat?.support.compression??0,recline:seat?.support.recline??0,holding:sim.tumbler.held,
     lookYaw,lookPitch,attending:Boolean(attendedId),preciseContact:Boolean(takingCup || gesture && !gesture.applied || sipAmount>.78),
     reach:reachAmount,reachTarget:gesture?reach:undefined,leftHand:gesture?.leftHand,constrainCup,grip:gripAmount,sip:sipAmount,turnRate:turnVelocity})
   handling.after(ari,objectGrip,gesture,toggleTVFromRemote)
@@ -439,7 +456,7 @@ function move(dt,pad){
       const near=cupCenter.distanceToSquared(cupPick.position)<.010**2
       const supported=sustainedSupport(gesture,cupPick.closure>.8 && near &&
         ari.hasGripSupport('tumbler',cupPick.position,sim.tumbler.quaternion,cupPick.sockets,cupPick.frame))
-      applied=supported&&cupPick.closure>.99&&sim.pickup(cupCenter,.010)
+      applied=supported&&ari.state.cupReady&&cupPick.closure>.99&&sim.pickup(cupCenter,.010)
       if(applied){
         lastCupContact={socketMm:1000*cupCenter.distanceTo(cupPick.position),palmCm:100*pHand.distanceTo(cupPick.position),closure:cupPick.closure,supportBeforeLiftMs:1000*(gesture.time-gesture.padContactSince)};
         ari.state.hold=1;cupLatchRotation.copy(cupPick.rotation)
@@ -699,7 +716,7 @@ async function boot(){
       })};
     },fingerWidths:()=>measureFingerSections(faceMesh,sections),surfaceTravel:id=>supports.find(a=>a.id===id)?.support.surfaceTravel(),
     itemContact:()=>handling.props.held?measureHouseholdGrip(faceMesh,handling.props.held):[],tumblerContact:()=>measureTumblerGrip(faceMesh,cupMesh.position,cupMesh.quaternion),pose:()=>({
-      time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,held:sim.tumbler.held,
+      time:clock,phase:ari.state.phase,yaw:bodyYaw,speed:sim.player.speed,seat:seat?.id,seatAmount,seatFootwork,held:sim.tumbler.held,
       blink:faceMesh.morphTargetInfluences[faceMesh.morphTargetDictionary.Blink],
       eyes:ari.getEyePosition(pos).toArray(),
       root:ari.root.position.toArray(),hips:joint('Hips'),neck:joint('Neck'),feet:[joint('RightFoot'),joint('LeftFoot')],

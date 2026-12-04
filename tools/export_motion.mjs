@@ -73,11 +73,14 @@ const clips=[
   {name:'Bend to the floor and recover',duration:3.2,options:t=>({
     reach:smooth(t,.22,.98)*(1-smooth(t,1.76,2.50)), reachTarget:floorTarget
   })},
-  {name:'Sit on the sofa and stand',duration:4.4,options:t=>{
-    const seated=Math.max(0,Math.min(1,(t-.23)*1.17,(3.91-t)*.98));
-    const riseLoad=smooth(t,2.66,2.90)*(1-smooth(t,2.96,3.38));
+  {name:'Sit on the sofa and stand',duration:5.2,options:t=>{
+    const footwork=T.MathUtils.clamp(Math.min((t-.15)/.62,(5.06-t)/.62),0,1);
+    const seated=T.MathUtils.clamp(Math.min((t-.77)*1.17,(4.44-t)*.98),0,1);
+    const riseLoad=smooth(t,3.18,3.42)*(1-smooth(t,3.48,3.90));
+    // The game sofa is 386 mm behind the approach, with 166 mm of backing steps.
+    const rootZ=T.MathUtils.lerp(-.166*smooth(footwork,0,1),-.386,smooth(seated,0,1));
     sofaSupport.advance(1/60,seated,riseLoad);
-    return {seated,seatHeight:.48,plantForSeat:seated>0,riseLoad,
+    return {seated,seatHeight:.48,plantForSeat:footwork>0,seatFootwork:footwork,seatStepBack:.166,rootZ,riseLoad,
       compression:sofaSupport.compression,recline:sofaSupport.recline};
   }},
   {name:'Carry, sip and lower the tumbler',duration:4,options:t=>({
@@ -131,7 +134,7 @@ for(const clip of clips) {
       skin.morphTargetInfluences.splice(0,live.m.length,...live.m);
     }else if(frame) for(let sub=0;sub<2;sub++) {
       const options=clip.options((frame-1)/30+(sub+1)/60);
-      ari.root.position.z+=(options.speed||0)/60;
+      ari.root.position.z=options.rootZ??(ari.root.position.z+(options.speed||0)/60);
       ari.update(1/60,options);
     }
     times.push(frame/30);

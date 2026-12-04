@@ -178,7 +178,8 @@ export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
   for(const sign of [-1,1])simulation.addBox({id:'sofa-arm-'+sign,x:.57,y:.47,z:2.42+sign*1.115,w:.85,h:.43,d:.18,blocksPlayer:false});
   simulation.addBox({id:'sofa-back',x:.24,y:.57,z:2.42,w:.23,h:.65,d:2.30,blocksPlayer:false});
   action({id:'sofa',kind:'seat',label:'Sit on sofa',x:1.27,z:2.69,radius:.82,
-    support:sofaSupport,seatHeight:.48,seat:{x:.90,z:2.69,yaw:Math.PI/2},approach:{x:1.286,z:2.69}});
+    support:sofaSupport,seatHeight:.48,frontEdge:{x:sofaHull.x+sofaHull.w/2,z:2.69},
+    seat:{x:.90,z:2.69,yaw:Math.PI/2},approach:{x:1.286,z:2.69}});
 
   const coffee=local(root,'Sheesham coffee table',1.98,2.41,Math.PI/2);
   box(coffee,'Varnished top',0,.404,0,1.17,.044,.563,walnut,.009);
@@ -302,7 +303,8 @@ export function buildLiving({THREE: T, kit, scene, solid, action, simulation}) {
   const bedHull=solid('bed',7.03,.282,1.21,1.60,.564,2.05);
   bedHull.blocksProps=false;foamCollider('bed',7.03,1.21,1.54,1.97,.557,bedSupport);
   action({id:'bed',kind:'seat',label:'Sit on bed',x:6.03,z:1.88,radius:.86,
-    support:bedSupport,seatHeight:.56,seat:{x:6.295,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
+    support:bedSupport,seatHeight:.56,frontEdge:{x:bedHull.x-bedHull.w/2,z:1.88},
+    seat:{x:6.295,z:1.88,yaw:-Math.PI/2},approach:{x:5.89,z:1.88}});
 
   const stand=local(root,'Bedside cabinet',5.90,.48);
   legs(stand,0,.42,.37,.08,walnut,.035);

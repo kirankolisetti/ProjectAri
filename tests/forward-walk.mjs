@@ -72,3 +72,32 @@ for (const rate of [30,60,120,'variable']) {
     console.log('PASS forward walk at '+context+', '+cadence.toFixed(1)+' steps/min');
   }
 }
+
+// Accelerate sideways into a sharp change of heading while the inside sole
+// is loaded. Test visible skin in world space, including the opposite turn.
+const turnActor=await createAri(),turnSkin=turnActor.root.getObjectByName('Skin');
+for(const hz of [30,60,120])for(const sign of [-1,1]){
+  turnActor.root.position.set(0,0,0);turnActor.root.rotation.y=0;turnActor.reset();
+  turnActor.state.phase=sign<0?.67:.17;
+  const landmarks=sign<0?[15281,14912]:[13984,13618];
+  let start,heading,arc=0,maxHeight=0,minHeight=Infinity,frames=0;
+  const drift=[0,0];
+  for(let k=0;k<hz*.7;k++){
+    const t=k/hz,speed=Math.min(1.43,6.6*t);
+    turnActor.root.position.x+=sign*speed/hz;
+    turnActor.root.rotation.y=sign*Math.min(2.5,5.5*t);
+    turnActor.update(1/hz,{speed,turnRate:sign*5.5,floorAt:()=>0});
+    const phase=(turnActor.state.phase+(sign<0?.5:0))%1;
+    if(speed<=.70 || phase<=.13 || phase>.43)continue;
+    const sole=landmarks.map(i=>turnSkin.getVertexPosition(i,point).applyMatrix4(turnSkin.matrixWorld).clone());
+    start??=sole;heading??=turnActor.root.rotation.y;frames++;
+    arc=Math.abs(turnActor.root.rotation.y-heading);
+    sole.forEach((p,i)=>{
+      drift[i]=Math.max(drift[i],1000*Math.hypot(p.x-start[i].x,p.z-start[i].z));
+      maxHeight=Math.max(maxHeight,p.y);minHeight=Math.min(minHeight,p.y);
+    });
+  }
+  assert.ok(frames/hz>=.14 && arc>.7,'Missing loaded turning stance');
+  assert.ok(Math.max(...drift)<12 && maxHeight<.016 && minHeight>-.002,'Foot slid or lifted during the turn: '+drift);
+  console.log('PASS moving turn',hz,sign,'heel/ball travel (mm)',drift.map(n=>+n.toFixed(2)));
+}

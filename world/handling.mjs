@@ -83,6 +83,7 @@ export function createHandling(sim,scene,kit){
     if(!o)return null;
     objectGrip.approaching=gesture?.a.kind==='item' && !props.held && !gesture.applied;
     objectGrip.sockets=o.sockets;objectGrip.grasp=o.spec.grasp;frameQ.fromArray(o.spec.frame);objectGrip.press=0;
+    objectGrip.worktop=0;objectGrip.stir=0;
     if(o.id==='ladle'){
       if(!props.held && gesture?.a.kind==='item'){
         // Align the fingers with the approach projected across the shaft.
@@ -131,12 +132,30 @@ export function createHandling(sim,scene,kit){
       if(o.id==='book'||o.id==='bottle'){position.y+=.16*motion;angles.x-=.46*motion;angles.y+=.33*motion;}
       if(o.id==='bucket'||o.id==='case')angles.x=.10*Math.min(1,manualSpeed)*Math.sin(actor.state.phase*2*Math.PI);
       actor.root.updateWorldMatrix(true,false);position.applyMatrix4(actor.root.matrixWorld);
-      rotation.setFromEuler(angles).premultiply(actor.root.getWorldQuaternion(solvedQ));
+      rotation.setFromEuler(angles);
+      if(o.id==='ladle' && !seated){
+        // Lift the whole swept utensil before the low bowl crosses a worktop.
+        // Cover the arc between the previous and requested headings as Ari turns.
+        const radius=o.spec.size[2]*.5+.02;
+        const top=sim.supportHeightAt(position.x,position.z,actor.root.position.y+1.04,.20,'blocksProps',radius);
+        const raise=smooth(top+radius-position.y,0,.10);
+        rotation.premultiply(aimQ.setFromEuler(angles.set(-.20*raise,.20*raise,0,'YXZ')));
+        const placeWeight=gesture?.a.kind==='put'?1-smooth(gesture.time,0,.35):1;
+        objectGrip.worktop=raise*(1-motion)*smooth(age,.12,.58)*placeWeight;
+        let bottom=0;
+        for(const sample of o.sweep){
+          bottom=Math.min(bottom,axis.copy(sample).applyQuaternion(rotation).y,
+            axis.copy(sample).applyQuaternion(o.mesh.quaternion).y);
+        }
+        position.y=Math.max(position.y,top-bottom+.025);
+      }
+      rotation.premultiply(actor.root.getWorldQuaternion(solvedQ));
       if(o.id==='remote' && useTarget && motion>0){
         aimQ.setFromRotationMatrix(aimBasis.lookAt(screen,position,up));
         rotation.slerp(aimQ,motion);
       }
       if(o.id==='ladle' && useTarget && motion>0){
+        objectGrip.stir=motion;
         // Move above the opening first. Lower the bowl through the clear centre,
         // describe one circle, then lift above the rim before drawing it back.
         const descend=smooth(useTime,.43,.67)*(1-smooth(useTime,1.53,1.78));
