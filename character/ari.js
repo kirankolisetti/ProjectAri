@@ -1009,7 +1009,10 @@ async function applyClosedLids(skin,parser) {
 }
 
 export async function createAri() {
-  const model = await new GLTFLoader().loadAsync(new URL('./ari.glb', import.meta.url).href);
+  const modelURL = new URL('./ari.glb', import.meta.url);
+  const revision = new URL(import.meta.url).searchParams.get('model');
+  if (revision) modelURL.searchParams.set('v', revision);
+  const model = await new GLTFLoader().loadAsync(modelURL.href);
   const root = new THREE.Group();
   root.name = 'Ari Kale';
   root.add(model.scene);
