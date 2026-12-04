@@ -1,3 +1,5 @@
+import {fixtureControl} from './fixture-control.mjs';
+
 // The fixture groups use metres. Each local back wall lies at z = 0, facing +z.
 function fixtureTools(T, k) {
   const m = k.m;
@@ -444,8 +446,8 @@ function buildKitchen(a,ctx){
   solid('kitchen-fridge',.44,.86,7.63,.72,1.72,.69);
   const flow=waterFlow(south,.5,1.083,.264,.295,a,ctx);
   action({id:'kitchen-tap',x:2,z:9.5,radius:1.38,kind:'toggle',initial:false,
-    reachTarget:{x:1.95,y:1.037,z:9.611},approach:{x:1.95,z:9.04},
-    label:on=>on?'Turn off the kitchen tap':'Run the kitchen tap',onChange:on=>{flow.visible=on;lever.rotation.x=on?-.28:0;}});
+    control:fixtureControl(lever,[.002,.080,.180],'sweep',v=>lever.rotation.x=-.28*v),approach:{x:1.95,z:9.04},
+    label:on=>on?'Turn off the kitchen tap':'Run the kitchen tap',onChange:on=>{flow.visible=on;}});
 }
 
 function toilet(q,a){
@@ -573,16 +575,6 @@ function bathroomBasin(q,a){
   return lever;
 }
 
-function bucket(q,x,z,a,offset=.08) {
-  const {turned,group,mat,tube,rod,ring}=a;
-  const p=group(q,'Bucket and mug',x,offset,z),plastic=mat(0xa5a093,.49),pink=mat(0xd99595,.39);
-  turned(p,'Bath bucket',0,0,0,[[.106,0],[.115,.005],[.142,.238],[.147,.245],[.148,.255],[.139,.256],[.135,.249],[.109,.015],[0,.012]],plastic,1,1,40);
-  tube(p,'Plastic carry handle',[[-.139,.21,0],[-.135,.265,.016],[-.063,.348,.057],[.04,.351,.068],[.122,.291,.025],[.142,.212,0]],.006,plastic,18);
-  const mug=group(p,'Pink bath mug',.137,.184,.055);mug.rotation.z=-.42;
-  turned(mug,'Dipper cup',0,0,0,[[.047,0],[.05,.005],[.064,.105],[.062,.11],[.058,.108],[.046,.01],[0,.01]],pink,1,1,28);
-  tube(mug,'Dipper handle',[[-.058,.093,0],[-.091,.115,0],[-.096,.073,0],[-.066,.036,0]],.006,pink,12);
-}
-
 function buildBathroom(a,ctx){
   const {scene,solid,action}=ctx;
   const {group,box,mat,rod,tube,mesh,cyl,ring,turned,chrome,stainless,dark,slate,enamel}=a;
@@ -595,8 +587,8 @@ function buildBathroom(a,ctx){
   solid('bathroom-toilet',7.06,.36,4.80,.405,.72,.65);
   const basinFlow=waterFlow(basin,0,.896,.18,.166,a,ctx);
   action({id:'basin-tap',x:5.975,z:4.79,radius:1.16,kind:'toggle',initial:false,
-    reachTarget:{x:5.975,y:.947,z:4.615},approach:{x:6.22,z:5.16},
-    label:on=>on?'Turn off the basin tap':'Run the basin tap',onChange:on=>{basinFlow.visible=on;basinLever.rotation.x=on?-.30:0;}});
+    control:fixtureControl(basinLever,[0,.012,.052],'sweep',v=>basinLever.rotation.x=-.30*v),approach:{x:6.22,z:5.16},
+    label:on=>on?'Turn off the basin tap':'Run the basin tap',onChange:on=>{basinFlow.visible=on;}});
   const xmin=8.02,xmax=9.10,zmin=4.49,zmax=6.71,w=xmax-xmin,d=zmax-zmin;
   box(scene,'Raised shower bed',(xmin+xmax)/2,.033,(zmin+zmax)/2,w,.066,d,a.grout,.003);
   solid('shower-tray',(xmin+xmax)/2,.04,(zmin+zmax)/2,w,.08,d);
@@ -628,10 +620,9 @@ function buildBathroom(a,ctx){
   tube(shower,'Bucket spout',[[0,.88,.104],[0,.85,.133],[0,.85,.202],[0,.835,.216]],.012,chrome,12);
   const spray=waterFlow(shower,0,1.895,.317,1.810,a,ctx,13);
   action({id:'shower',x:8.59,z:4.91,radius:1.18,kind:'toggle',initial:false,
-    reachTarget:{x:8.513,y:.884,z:4.626},approach:{x:8.49,z:5.22,y:.08},
-    label:on=>on?'Turn off the shower':'Run the shower',onChange:on=>{spray.visible=on;showerHandles[0].rotation.z=on?-.64:0;}});
-  bucket(scene,8.89,5.17,a);
-  solid('shower-bucket',8.89,.208,5.17,.3,.26,.29);
+    control:fixtureControl(showerHandles[0],[.026,0,.005],'turn',v=>showerHandles[0].rotation.z=-.64*v),approach:{x:8.49,z:5.22,y:.08},
+    label:on=>on?'Turn off the shower':'Run the shower',onChange:on=>{spray.visible=on;}});
+
   const drain=group(scene,'Floor waste',8.91,.082,6.34);
   box(drain,'Drain plate',0,.002,0,.122,.005,.122,stainless,.003);
   cyl(drain,'Drain recess',0,.005,0,.045,.046,.004,dark);

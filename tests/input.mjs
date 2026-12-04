@@ -1,3 +1,4 @@
+import {seatContact,lapContact,armShirtOverlap} from './seat-contact.mjs';
 // Run with Node 22.15+ using node tests/input.mjs. Set DOOR_TEST_HZ to
 // 30, 60 (default) or 120 to repeat the door and cup measurements. The game, DOM event
 // handlers, character rig, animation, geometry and simulation are production
@@ -37,6 +38,46 @@ function grip(left=false) {
   gripBone(side+'Hand').getWorldPosition(palm);
   gripBone(side+'HandMiddle1').getWorldPosition(finger);
   return palm.lerp(finger,.72);
+}
+
+function assertArmsClearOfShirt(label) {
+  const arms=armShirtOverlap(drawnScene.getObjectByName('Ari Kale'));
+  for(const [side,arm] of Object.entries(arms)){
+    assert.ok(arm.samples>2000 && arm.inside===0,label+' '+side+' forearm or hand enters shirt '+JSON.stringify(arm));
+  }
+}
+
+function watchSeatTransfer(frames) {
+  for(let i=0;i<frames;i++){
+    ticks(1);
+    if(i%6===0 && snap().seatAmount>.01)assertArmsClearOfShirt('Seat transfer at '+snap().seatAmount);
+  }
+}
+
+function checkSeatContact(id) {
+  const m=seatContact(drawnScene,drawnScene.getObjectByName('Ari Kale'),id);
+  assertArmsClearOfShirt(id);
+  const state=snap().support[id];
+  assert.ok(m.seat.supported>0 && Math.abs(m.seat.gapMm)<6, id+' loaded seat '+JSON.stringify(m));
+  assert.ok(id==='bed'?state.recline===0:Math.abs(m.back.gapMm)<7 && m.back.supported>0, id+' back contact '+JSON.stringify(m));
+  assert.ok(state.compression>(id==='sofa'?.045:.030));
+  const {points,sides}=window.apartmentQA.joints();
+  const kneeSpread=points.LeftLeg[0]-points.RightLeg[0];
+  const ankleSpread=points.LeftFoot[0]-points.RightFoot[0];
+  assert.ok(kneeSpread>ankleSpread+.035, id+' knees stayed locked together');
+  for(const arm of sides){
+    assert.ok(arm.elbowFlex>50 && arm.elbowFlex<105 && arm.upperArmTilt<25, id+' reached for its lap');
+  }
+  assert.ok(window.apartmentQA.soles().every(foot=>foot.every(({point,floor})=>
+    Math.abs(point[1]-floor)<.006)),id+' relaxed pose lost floor contact');
+  for(const side of ['Right','Left']){
+    const lap=lapContact(drawnScene.getObjectByName('Ari Kale'),side);
+    const fingertips=['HandIndex3','HandMiddle3','HandRing3','HandPinky3'].map(n=>lap[n]).filter(Number.isFinite);
+    const nearest=Math.min(...fingertips);
+    console.log('Lap support',id,side,JSON.stringify(lap));
+    assert.ok(lap.Hand!==null && Math.abs(lap.Hand)<8 && Math.abs(nearest)<9, id+' '+side+' unsupported palm or fingers');
+  }
+  console.log('PASS '+id+' loaded garment contact: '+JSON.stringify(m));
 }
 
 function assertDoorPose(name, open) {
@@ -124,6 +165,31 @@ assert.equal(snap().bones, 52);
 element('start').dispatchEvent(new Event('click'));
 ticks(3);
 assert.equal(snap().state, 'playing');
+// Slight diagonal corrections on a forward walk must not throw the skull left and right.
+{
+  const head=gripBone('Head'), forward=new T.Vector3(), orientation=new T.Quaternion();
+  const from=player();
+  let lastYaw, lastStep=0, peakReversal=0;
+  press('KeyW',true);
+  for(let frame=0;frame<1.5*doorHz;frame++){
+    const t=frame/doorHz;
+    press('KeyD',t>=.25 && Math.floor((t-.25)*30+1e-8)%2===0);
+    ticks(1,doorHz);
+    forward.set(0,0,1).applyQuaternion(head.getWorldQuaternion(orientation));
+    const yaw=Math.atan2(forward.x,forward.z);
+    if(lastYaw!==undefined){
+      const step=Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw));
+      if(step*lastStep<0)peakReversal=Math.max(peakReversal,Math.min(Math.abs(step),Math.abs(lastStep)));
+      lastStep=step;
+    }
+    lastYaw=yaw;
+  }
+  press('KeyW',false);press('KeyD',false);
+  assert.ok(Math.hypot(player().x-from.x,player().z-from.z)>.7,'Steering test must walk across the room');
+  assert.ok(T.MathUtils.radToDeg(peakReversal)*doorHz<90,'Rapid opposing head turns during a walk at '+doorHz+' Hz');
+  console.log('PASS walking head stability during alternating keyboard corrections at '+doorHz+' Hz');
+  tap('Escape');element('reset').click();ticks(3);
+}
 tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 67);
 tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 56);
 tap('Escape'); assert.equal(snap().state, 'paused');
@@ -139,10 +205,11 @@ event(canvas, 'pointerdown', { pointerId:1, clientX:0, clientY:0, button:0 });
 event(canvas, 'pointermove', { pointerId:1, clientX:90, clientY:0 });
 event(canvas, 'pointerup', { pointerId:1 });
 walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
-expectAction('sofa'); tap('KeyE'); ticks(135);
+expectAction('sofa'); tap('KeyE'); watchSeatTransfer(135);
 assert.equal(snap().seat, 'sofa'); assert.equal(snap().seatAmount, 1);
 assert.equal(ui('prompt-text'), 'Stand up');
-tap('KeyE'); ticks(95); assert.equal(snap().seat, undefined);
+ticks(85);checkSeatContact('sofa');
+tap('KeyE'); watchSeatTransfer(95); assert.equal(snap().seat, undefined);
 console.log('PASS E auto-approach to sofa, full seated pose, E stand');
 
 walk(1.36,1.00); walk(2.42,.69);
@@ -165,6 +232,7 @@ walk(5.68,3.35); assert.equal(snap().room,'bedroom');
 walk(5.50,2.45); useToggle('bed-fan',false);
 walk(5.90,1.92); expectAction('bed'); tap('KeyE'); ticks(135);
 assert.equal(snap().seat,'bed'); assert.equal(snap().seatAmount,1);
+ticks(65);checkSeatContact('bed');
 tap('KeyE'); ticks(95); assert.equal(snap().seat,undefined);
 walk(5.93,1.23); useToggle('bedside-lamp',false);
 console.log('PASS E toggles bedroom fan/lamp, sits on bed and stands');
@@ -212,22 +280,40 @@ tap('KeyE'); ticks(130);
 assert.equal(snap().held,false);
 console.log('PASS E floor pickup, hand gap '+(floorGrabDistance*100).toFixed(1)+' cm');
 walk(2.07,8.75);
-expectAction('kitchen-tap'); tap('KeyE');
-const lever = drawnScene.getObjectByName('Tap lever').getObjectByName('Handle tip');
-const faucet = lever.localToWorld(new T.Vector3(0,lever.geometry.parameters.height/2,0));
+expectAction('kitchen-tap');
+const leverPivot=drawnScene.getObjectByName('Tap lever'), restLeverAngle=leverPivot.rotation.x;
+tap('KeyE');
+let interrupted=false;
+for(let i=0;i<220;i++){
+  ticks(1);
+  const reach=window.apartmentQA.fixtureReach();
+  if(reach?.id==='kitchen-tap' && reach.stroke>0 && reach.stroke<1){
+    assert.ok(Math.abs(leverPivot.rotation.x-restLeverAngle)>.00001 && !snap().actions['kitchen-tap']);
+    press('KeyA',true);ticks(1);press('KeyA',false);ticks(35);
+    assert.ok(!snap().busy && !snap().actions['kitchen-tap'] && Math.abs(leverPivot.rotation.x-restLeverAngle)<1e-6);
+    interrupted=true;break;
+  }
+}
+assert.ok(interrupted,'Cancellation must restore the visible lever without starting the water');
+walk(2.07,8.75);expectAction('kitchen-tap');tap('KeyE');
+const lever = leverPivot.getObjectByName('Handle tip');
+const tipLocal=new T.Vector3(0,lever.geometry.parameters.height/2,0);
+const faucetSkin=drawnScene.getObjectByName('Ari Kale').getObjectByName('Skin');
 let handleGap = Infinity;
 for (let i = 0; i < 220; i++) {
   const wasOn = snap().actions['kitchen-tap']; ticks(1);
   if (!wasOn && snap().actions['kitchen-tap']) {
-    handleGap = grip().distanceTo(faucet);
-    if (process.env.CONTACT_TRACE) console.log('tap pose',palm.toArray(),faucet.toArray(),player());
+    const faucet=lever.localToWorld(tipLocal.clone());
+    const indexPad=faucetSkin.getVertexPosition(7180,new T.Vector3()).applyMatrix4(faucetSkin.matrixWorld);
+    handleGap=indexPad.distanceTo(faucet);
+    if (process.env.CONTACT_TRACE) console.log('tap pose',indexPad.toArray(),faucet.toArray(),player());
   }
 }
 assert.ok(snap().actions['kitchen-tap'],'E starts kitchen tap');
-assert.ok(handleGap < .065,'Grip-to-tap gap '+handleGap.toFixed(3)+' m');
+assert.ok(handleGap < .006,'Index pad-to-lever tip gap '+handleGap.toFixed(3)+' m');
 expectAction('kitchen-tap'); tap('KeyE'); ticks(150);
 assert.equal(snap().actions['kitchen-tap'],false);
-console.log('PASS E starts and stops tap, grip gap ' + (handleGap*100).toFixed(1) + ' cm');
+console.log('PASS E starts and stops tap, distal index-to-lever gap ' + (handleGap*100).toFixed(1) + ' cm');
 assert.deepEqual([...prompted].sort(), [...Object.keys(snap().actions), 'tumbler'].sort());
 console.log('PASS Every registered apartment action was selected through its normal proximity prompt');
 
@@ -259,14 +345,14 @@ console.log('PASS Synthetic standard gamepad left stick/dead zone, A interaction
 
 // Exercise the held object through the production inputs and scene, including
 // the fitted character's lower lip and the world-space rim of the steel cup.
-const face = drawnScene.getObjectByName('AriFeatures');
+const face = drawnScene.getObjectByName('Skin');
 const lowerLip = new T.Vector3(), axis = new T.Vector3(), toLip = new T.Vector3();
 const cupHz = doorHz;
 function rimToLip() {
   face.updateWorldMatrix(true, false);
   // In the browser the renderer updates the SkinnedMesh inverse bind matrix.
   face.updateMatrixWorld(true);
-  face.getVertexPosition(1442, lowerLip).applyMatrix4(face.matrixWorld);
+  face.getVertexPosition(face.userData.anatomy.lowerLip, lowerLip).applyMatrix4(face.matrixWorld);
   axis.set(0,1,0).applyQuaternion(cupVisual.quaternion);
   toLip.copy(lowerLip).sub(cupVisual.position).addScaledVector(axis, -.059);
   const planeDistance = toLip.dot(axis);
@@ -288,7 +374,7 @@ function assertSip(start, interrupt = false) {
     closest = Math.min(closest, gap);
     peakTilt = Math.max(peakTilt, tilt);
     peakHeight = Math.max(peakHeight, cupVisual.position.y - carry.y);
-    assert.ok(grip().distanceTo(cupVisual.position) < .045, 'Hand clipped away from the held cup');
+    assert.ok(Math.abs(grip().distanceTo(cupVisual.position)-.0572) < .006, 'Sip shifted the fitted tumbler within the hand');
     if (gap < .025 && tilt > .35) contactFrames++;
     if (interrupt && i === Math.floor(cupHz*.44)) {
       tap('KeyE');
@@ -388,11 +474,23 @@ function seatedDrink(id) {
   expectAction(id); tap('KeyE'); ticks(150);
   assert.equal(snap().seat,id); assert.equal(snap().seatAmount,1);
   assert.ok(snap().held && !element('drink').hidden);
+  const qa=window.apartmentQA, cup=drawnScene.getObjectByName('Steel water tumbler');
+  // The interaction prompt becomes available before the back cushion settles.
+  ticks(65);
+  assertArmsClearOfShirt(id+' holding tumbler');
+  const before=qa.joints().sides,axis=new T.Vector3(0,1,0);
+  assert.ok(axis.applyQuaternion(cup.quaternion).y>.995 && before.every(arm=>
+    arm.elbowFlex>50 && arm.elbowFlex<115 && arm.upperArmTilt<32), id+' braced the glass at arm’s length');
+  const free=lapContact(drawnScene.getObjectByName('Ari Kale'),'Left');
+  assert.ok(Number.isFinite(free.Hand) && Math.abs(free.Hand)<8, id+' free palm left the thigh');
   const anchor=player();
   press('KeyW',true); ticks(20); press('KeyW',false);
   assert.deepEqual(player(),anchor,'Seated movement displaced Ari');
   const result=assertSip(()=>tap('KeyF'),true);
   assert.ok(result.closestCm<1,'Seated rim contact on '+id);
+  const returned=qa.joints().sides[0];
+  assert.ok(Math.abs(returned.elbowFlex-before[0].elbowFlex)<7,
+    id+' drink recovery changed elbow flexion from '+before[0].elbowFlex+' to '+returned.elbowFlex);
   tap('KeyE'); ticks(90);
   assert.ok(!snap().seat && snap().held,'Standing up emptied the occupied hand');
   console.log('PASS carry, sit, sip and stand with cup on '+id,JSON.stringify(result));
@@ -467,7 +565,8 @@ pad.axes[2]=.65;pad.axes[3]=.35;ticks(25);pad.axes[2]=pad.axes[3]=0;
 assert.ok(drawnCamera.getWorldDirection(new T.Vector3()).angleTo(beforeLook)>.15,'Right stick must turn the view');
 tap('KeyC');ticks(1);
 assert.ok(Math.hypot(drawnCamera.position.x-player().x,drawnCamera.position.z-player().z)<.001);
-assert.ok(Math.abs(drawnCamera.position.y-player().y-1.655)<.01);
+assert.ok(Math.abs(drawnCamera.position.y-window.apartmentQA.pose().eyes[1])<.001,
+  'First-person height must follow the fitted eyes');
 console.log('PASS gamepad brisk walking, two-axis camera and first-person eye position');
 fresh();
 const stick=element('stick');

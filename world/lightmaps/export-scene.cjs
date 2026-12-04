@@ -12,7 +12,7 @@ const { pathToFileURL } = require('node:url');
   globalThis.document={createElement:()=>({getContext:()=>ink})};
   const {createKit}=await load('world/kit.mjs');
   const {charts}=await load('world/indirect.mjs');
-  const scene=new T.Scene(),ctx={THREE:T,scene,kit:createKit(T),updates:[],solid:()=>({}),action(){},simulation:{player:{x:3,z:3}}};
+  const scene=new T.Scene(),ctx={THREE:T,scene,kit:createKit(T),updates:[],solid:()=>({}),action(){},simulation:{addBox:b=>b,player:{x:3,z:3}}};
   (await load('world/apartment.mjs')).buildApartment(ctx);
   (await load('world/living.mjs')).buildLiving(ctx);
   (await load('world/wetrooms.mjs')).buildWetrooms(ctx);

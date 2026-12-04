@@ -11,13 +11,23 @@ function run(script, args=[], env={}) {
 }
 
 run('tests/physics.mjs');
+run('tests/walking-continuity.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
+run('tests/biomechanics.mjs');
+run('tests/forward-walk.mjs');
+run('tests/action-joints.mjs');
 for(const hz of ['30','60','120']) {
   run('tests/input.mjs',[],{DOOR_TEST_HZ:hz});
   run('tests/tour.mjs',['apartment',hz]);
   run('tests/tour.mjs',['posture',hz]);
+  run('tests/tour.mjs',['handling',hz]);
 }
+for(const hz of ['30','60','120','variable']){
+  for(const path of ['hero','ladle'])run('tests/endurance-local.mjs',['-',path],{ENDURANCE_HZ:hz});
+}
+run('tests/tour.mjs',['handling','variable']);
+run('tests/tour.mjs',['apartment','variable']);
 for(const scenario of ['smoke','tumbler','webgl','missing-rig','lost-loading','lost-compiling']){
   run('tests/tour.mjs',[scenario]);
 }

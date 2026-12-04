@@ -2,11 +2,21 @@
 
 A standalone WebGL game set in a first-floor, one-bedroom apartment in Hyderabad. The sixteen supplied images establish the furnishings, materials and lighting direction. One continuous floor plan connects the hall and dining area, kitchen, bedroom and bathroom.
 
-[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md)
+[Watch Ari and Jason side by side](docs/evidence/ari-jason-motion.mp4) · [Live motion tests and measurements](docs/motion-review.md) · [Household grips and soft seating](docs/hand-and-seating.md)
 
 ## Character setup
 
-Ari uses a character model derived from a purchased rig. To run the game from this public checkout, copy the licensed `character/ari.glb` from your original AriApartment project or your private `Aris-Apartment-Source.zip` into this checkout at the same path. The expected Git blob ID is `8e0bc037e1cfbb16ead98a4b794a38ddd8fd7ccc`. If you already have the original standalone HTML, you can play that file directly with its embedded character.
+Ari is 5′8″ (1.7272 m) barefoot from sole to scalp in the bind pose. Build the character from your purchased **Realistic Male Base Mesh – Rigged** archive using Python, NumPy and Pillow. Supply the original ZIP or its `MaleBasemesh.glb`.
+
+```sh
+python3 character/build_character.py --stock /path/to/MaleBasemesh.zip
+```
+
+This creates `character/ari.glb`. You can also copy the GLB supplied in the private 5′8″ build to that path. Its textures, skin weights, skeleton and facial shape keys are embedded. For visual inspection in Blender, use **File → Import → glTF 2.0** and switch to Material Preview. The standalone apartment HTML contains the same model.
+
+For an editable copy with five clips, run `node tools/export_motion.mjs Ari-5ft8-Motion.glb`. The export samples the game rig during idle, walking, a floor reach, a sofa transfer and a sip. Each clip can be selected in Blender’s Action Editor. The exporter replays all 593 frames and checks each joint’s world position and rotation, along with the facial morph weights. [Biomechanics review](docs/biomechanics-review.md)
+
+The anthropometry review compares the corrected model with the supplied atlas and Ari’s portraits. It includes the skin measurements, grip and seating results, and commands for rerunning them. [Model measurements and verification](docs/anthropometry-review.md)
 
 ## Play
 
@@ -18,7 +28,8 @@ After restoring the model, run `python3 tools/pack.py`, then open the generated 
 | Look | Drag the view or turn with Left / Right | Right stick |
 | Walk briskly | Hold Shift | Hold left bumper |
 | Interact or stand up | E or click the action prompt | A |
-| Drink while holding the tumbler | F or click Drink | X |
+| Drink or use the held item | F or click the use prompt | X |
+| Cycle nearby interactions | Q | Right bumper |
 | Change camera | C | Y |
 | Pause / resume | Escape | Menu |
 
@@ -26,7 +37,7 @@ Touch devices have an on-screen movement stick, drag-to-look and contextual acti
 
 ## Source
 
-The app uses Three.js r160 and cannon-es. The playable character in `character/ari.glb` derives from the supplied MaleBasemesh asset. It retains the original 52-joint skeleton and skin weights. The game adds a fitted head, portrait texture, clothing and procedural poses. The 3D character includes inverse-kinematics walking, sitting and reaching, foot roll, blink and expression morphs. Walking, contact with walls and furniture, the shower step, and the steel tumbler run on a fixed 120 Hz simulation. Small decorative props are fixed in place.
+The app uses Three.js r160 and cannon-es. Ari’s face, scalp, neck, shoulders, torso and limbs share the purchased surface. The builder smooths that surface, fits the jaw, interpolates skin weights for new vertices and uniformly scales the original 52-joint skeleton, bind matrices and clothing. The game animates walking, sitting and reaching with inverse kinematics. It also drives foot roll, blinks and expressions. Walking, contact with walls and furniture, the shower step and the steel tumbler run on a fixed 120 Hz simulation. Small decorative props are fixed in place.
 
 Run from the source directory:
 
@@ -42,8 +53,10 @@ The local acceptance suite uses Node 22.15 or later.
 node tests/run-all.mjs
 ```
 
-The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 21-step apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
+The tests exercise simulation, the actual furnished floor plan, gameplay input and the skinned character. Automated input tests substitute browser display and input devices. The generated `ProjectAri-Browser-Test.html` includes a 22-check apartment tour. Choose **Run full apartment tour** to run it with your browser’s WebGL renderer. [Local acceptance results, room comparisons and gameplay video](docs/apartment-acceptance.md)
 
 ## Asset provenance
 
-The user's 16 apartment reference images, a generated Ari character sheet and a generated courtyard view are included in the game. Furnishing textures include sampled reference details. The clothed in-game character is derived from the purchased Realistic Male Base Mesh – Rigged and an existing Tiny City fitted head. The original purchased archive is retained in the owner's workspace. Three.js and cannon-es licenses are included under `vendor/`.
+The user's 16 apartment reference images, a generated Ari character sheet and a generated courtyard view are included in the game. Furnishing textures include sampled reference details. The owner supplies the original purchased character archive. Three.js and cannon-es licenses are included under `vendor/`.
+
+Ari’s headshot and portrait turn supply color for his face, eyelids, ears, hair and nape. The character builder fits this color to the purchased geometry and embeds it in the GLB. It also grows the hairstyle from the same scalp. To regenerate the source atlas, run `python3 character/bake_portrait.py headshot.png portrait-turn.mp4` with Pillow, NumPy and FFmpeg, then rebuild the character. [Earlier portrait and motion study](docs/ari-likeness-motion.md)

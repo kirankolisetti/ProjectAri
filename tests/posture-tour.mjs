@@ -57,13 +57,13 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     record(name,values,pass);
     if(!pass)failures.push(name);
   }
-  async function observe(label,clip,action) {
+  async function observe(label,clip,action,sample=pose) {
     stage(label);
     const frames=[], stop=clip && startClip(clip);
     let active=true;
     const collect=(async()=>{
       while(active) {
-        const p=pose();
+        const p=sample();
         if(!frames.length || frames.at(-1).time!==p.time)frames.push(p);
         await delay(12);
       }
@@ -79,6 +79,29 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
     return frames;
   }
   const idle=()=>!snap().busy;
+  tap('KeyC');
+  const sideFrames=await observe('Sidestep in first person','',async()=>{
+    for(const [code,ms] of [['KeyA',540],['KeyD',920],['KeyA',350]]){
+      key(code,true);try{await delay(ms);}finally{key(code,false);}
+    }
+    await delay(230);
+  },()=>{const p=pose(),j=window.apartmentQA.joints();return {...p,width:j.points.LeftFoot[0]-j.points.RightFoot[0]};});
+  const movingSide=sideFrames.filter(p=>p.speed>.42);
+  const narrowest=movingSide.length?Math.min(...movingSide.map(p=>p.width)):0;
+  assess('First-person lateral steps keep the ankles in order',
+    {movingFrames:movingSide.length,minAnkleSeparationCm:round(narrowest*100)},
+    movingSide.length>4 && narrowest>.09);
+  tap('KeyC');await walk(3.30,3.45);
+  const jogFrames=await observe('Jog along the hall','',async()=>{
+    key('ShiftLeft',true);
+    try {await walk(3.30,6.45);} finally {key('ShiftLeft',false);}
+  },()=>({...pose(),sides:window.apartmentQA.joints().sides}));
+  const fast=jogFrames.filter(p=>p.speed>2.3);
+  const airborne=fast.filter(p=>p.sides.every(s=>Math.min(s.heelMm,s.ballMm,s.toeMm)>5));
+  const peakKnee=fast.reduce((peak,p)=>Math.max(peak,...p.sides.map(s=>s.kneeFlex)),0);
+  assess('Jog clears both bare feet and folds the swing knee',
+    {fastFrames:fast.length,airborneFrames:airborne.length,peakKneeFlexDeg:round(peakKnee)},
+    airborne.length>0 && peakKnee>74 && peakKnee<125);
   await walk(3.30,3.45);
   const walkFrames=await observe('Walk down the hall and brake','walk',async()=>{
     await walk(3.30,6.45);await delay(250);
@@ -93,18 +116,28 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   }));
   assess('Walk transfers weight over the supporting foot and brakes',{midstanceRiseCm:round(rise),shiftTowardSupportCm:round(shift),midstanceSamples:middle.length,contactSamples:contact.length},
     middle.length>=4 && contact.length>=4 && rise>.8 && shift>.8 && pose().speed<.1);
+  const cadences=[];
+  for(let i=1;i<walkFrames.length;i++){
+    const a=walkFrames[i-1],b=walkFrames[i];
+    if(a.speed>1.30 && b.speed>1.30 && b.time>a.time)
+      cadences.push(120*((b.phase-a.phase+1)%1)/(b.time-a.time));
+  }
+  const cadence=mean(cadences);
+  assess('Indoor walk has a measured two-step cadence',{stepsPerMinute:round(cadence),samples:cadences.length},
+    cadences.length>=4 && cadence>100 && cadence<136);
 
   await walk(1.66,6.44);await interactWith('tumbler');await until(()=>snap().held&&idle(),4500,'Dining pickup failed');
   await walk(2.95,6.41);
   const carryFrames=await observe('Carry the tumbler through the kitchen doorway','carry',async()=>{
     await walk(3.65,6.44);await walk(3.65,7.52);await delay(240);
   });
-  const carryGap=Math.max(...carryFrames.map(p=>distance(p.palms[0],p.cup)))*100;
+  const carryOffsets=carryFrames.map(p=>distance(p.palms[0],p.cup)*100);
+  const carryGap=Math.max(...carryOffsets);
   assess('Carry through a doorway with the right hand', {peakPalmToCupCenterCm:round(carryGap)},
-    carryFrames.every(p=>p.held) && carryGap<6.5 && snap().room==='kitchen');
+    carryFrames.every(p=>p.held) && Math.min(...carryOffsets)>5.1 && carryGap<6.3 && snap().room==='kitchen');
   await walk(2.32,7.80);
   await interactWith('release');await until(()=>!snap().held&&snap().tumblerHeight<.08,3000,'Cup did not fall');await delay(550);
-  const ready=pose(), floor=ready.cup;
+  const ready=pose();
   const cancelled=await observe('Interrupt a floor reach with a movement key',null,async()=>{
     await interactWith('tumbler');
     await until(()=>ready.hips[1]-pose().hips[1]>.13&&!snap().held,3500,'Could not interrupt the bend before pickup');
@@ -126,23 +159,38 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   const latchIndex=bending.findIndex(p=>p.held);
   if(latchIndex<0)throw Error('Missing floor pickup frame');
   const contactFrame=bending[latchIndex];
-  const palmGap=distance(contactFrame.palms[0],floor)*100;
+  const {palmCm:palmGap,socketMm,closure}=contactFrame.cupContact;
   const braceGap=thighGap(contactFrame)*100, lowering=100*(ready.hips[1]-Math.min(...bending.map(p=>p.hips[1])));
   assess('Floor pickup lowers the hips, braces the free hand and reaches the cup',
-    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),freePalmToThighAxisCm:round(braceGap)},
-    lowering>38 && palmGap<6 && braceGap<10);
+    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),socketToCupAtContactMm:round(socketMm),closure:round(closure),freePalmToThighAxisCm:round(braceGap)},
+    lowering>38 && Math.abs(palmGap-5.72)<1 && socketMm<10 && closure>.99 && braceGap<10);
 
   async function seat(id) {
+    let cue, dent, untouched;
     const frames=await observe('Sit, settle and stand at the '+id,id,async()=>{
       await interactWith(id);
       await until(()=>snap().seat===id && snap().seatAmount===1,4500,'Did not reach '+id);
       await delay(460);
-      tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
+      dent=window.apartmentQA.surfaceTravel(id);
+      untouched=window.apartmentQA.surfaceTravel(id==='bed'?'sofa':'bed');
+      await delay(80);cue=pose();tap('KeyE');await until(()=>!snap().seat && idle(),4500,'Did not rise from '+id);
       await delay(360);
     });
+    const remaining=window.apartmentQA.surfaceTravel(id), pitch=trunkPitch(cue);
+    assess(id+' takes local weight, supports the torso and rebounds',
+      {torsoPitchDeg:round(pitch),topDentMm:round(1000*dent.top),backDentMm:round(1000*dent.back),afterRiseMm:round(1000*remaining.top),otherSeatMm:round(1000*untouched.top)},
+      dent.top>(id==='sofa'?.048:.03) && dent.top<.075 && remaining.top<.003 && untouched.top<.001 &&
+      (id==='sofa'?(pitch < -12 && pitch > -30 && dent.back>.016):(Math.abs(pitch)<7 && dent.back===0)));
     const m=seatMeasures(frames,id);
     assess('Align and keep both feet planted on the '+id+' transfer',m,
       m.turnRemainingAtDescentDeg<6 && m.peakFootExcursionCm<3 && m.forwardHingeDeg>10 && snap().held);
+    const firstLift=frames.find(p=>p.time>cue.time && p.seatAmount<1);
+    const timing=firstLift?.riseMeasurement;
+    const lean=timing?.samples?timing.maxPitch-trunkPitch(cue):0;
+    const verticalDrift=timing?.samples?Math.max(Math.abs(timing.minHipY-cue.hips[1]),Math.abs(timing.maxHipY-cue.hips[1])):Infinity;
+    const lead=timing?.lift!=null?timing.lift-timing.start:0;
+    assess('Lean forward before lifting off the '+id,{preLiftLeanDeg:round(lean),supportedFrames:timing?.samples??0,leadSeconds:round(lead),hipDriftMm:round(verticalDrift*1000)},
+      lean>9 && lead>=.20 && lead<.47 && verticalDrift<.006);
   }
   await walk(3.65,7.70);await walk(3.65,6.44);await walk(3.50,3.52);await walk(1.45,3.53);await walk(1.36,3.21);await seat('sofa');
   await interactWith('sofa');
@@ -155,12 +203,27 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   await walk(1.46,3.53);await walk(3.50,3.52);await walk(4.42,3.35);await walk(5.80,3.35);await walk(5.90,1.92);await seat('bed');
   await interactWith('bed');await until(()=>snap().seatAmount===1,5000,'Could not sit for the eye-height check');
   tap('KeyC');await delay(120);
-  const eyeAtRest=snap().camera[1], neckAtRest=pose().neck[1];
+  const eyeAtRest=snap().camera[1], seatedPose=pose();
   tap('KeyE');await until(()=>!snap().seat && idle(),4000,'Could not stand in first person');await delay(250);
-  const eyeRise=snap().camera[1]-eyeAtRest, neckRise=pose().neck[1]-neckAtRest;
-  assess('First-person eye height follows the body on standing',{eyeRiseCm:round(100*eyeRise),neckRiseCm:round(100*neckRise)},
-    eyeRise>.18 && Math.abs(eyeRise-neckRise)<.035);
+  const standingPose=pose(), standingEye=snap().camera[1];
+  const eyeRise=standingEye-eyeAtRest, neckRise=standingPose.neck[1]-seatedPose.neck[1];
+  // The rise off a fixed-height bed depends on Ari's stature. Compare the
+  // camera with independently skinned eye, neck and pelvis landmarks.
+  const hipRise=standingPose.hips[1]-seatedPose.hips[1];
+  const eyeError=Math.max(Math.abs(eyeAtRest-seatedPose.eyes[1]),Math.abs(standingEye-standingPose.eyes[1]));
+  assess('First-person eye height follows the body on standing',
+    {eyeRiseCm:round(100*eyeRise),neckRiseCm:round(100*neckRise),hipRiseCm:round(100*hipRise),cameraToFittedEyeHeightMm:round(1000*eyeError)},
+    hipRise>.12 && Math.abs(eyeRise-hipRise)<.025 && Math.abs(eyeRise-neckRise)<.035 && eyeError<.001);
   tap('KeyC');
+  stage('Observe a complete idle blink after standing');
+  const start=pose().time;
+  const cycle=await until(()=>{
+    const b=window.apartmentQA.blinkCycle();
+    return b.closed>start&&b.reopened>b.closed&&b;
+  },10000,'No complete blink was rendered after standing');
+  assess('Eyelids close and reopen after a camera and posture change',
+    {peakClosure:round(cycle.peak),reopenSeconds:round(cycle.reopened-cycle.closed)},
+    cycle.peak>.93 && cycle.reopened-cycle.closed<.5 && snap().held);
   if(failures.length) {
     const error=Error(failures.join(' / '));
     error.reported=true;

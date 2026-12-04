@@ -28,7 +28,10 @@ def files():
     for folder in ['assets', 'world', 'character', 'vendor']:
         runtime.extend(path for path in (ROOT/folder).rglob('*')
                        if path.is_file() and path.suffix.lower() in TEXT | MEDIA)
-    return {path.relative_to(ROOT).as_posix(): path for path in sorted(runtime)}
+    # The portrait-turn sheet is a build input. The game loads its baked
+    # materials directly from the rig.
+    return {path.relative_to(ROOT).as_posix(): path for path in sorted(runtime)
+            if path != ROOT/'assets/ari-portrait-turn.jpg'}
 
 def inline_module(file, source, aliases, runtime):
     def mapped_import(match):
@@ -142,7 +145,10 @@ def build():
     test_page = re.sub(r'<title>.*?</title>', '<title>ProjectAri · Browser smoke test</title>', test_page, count=1)
     write_standalone(OFFLINE, offline_html(runtime, index))
     runtime['browser-smoke.mjs'] = ROOT/'tests/browser-smoke.mjs'
+    runtime['handling-tour.mjs'] = ROOT/'tests/handling-tour.mjs'
     runtime['posture-tour.mjs'] = ROOT/'tests/posture-tour.mjs'
+    for name in ['endurance-route.mjs', 'endurance-page.mjs']:
+        runtime[name] = ROOT/'tests'/name
     write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
     for name, path in runtime.items():
         destination = DIST / name
@@ -158,4 +164,12 @@ def build():
     print(f'Static site: {DIST} (including qa.html and motion-review.html)')
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, help='Put both standalone pages and dist/ in this directory')
+    options = parser.parse_args()
+    if options.output:
+        folder = options.output.resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        OFFLINE, OFFLINE_TEST, DIST = folder/'Aris-Apartment.html', folder/'ProjectAri-Browser-Test.html', folder/'dist'
     build()

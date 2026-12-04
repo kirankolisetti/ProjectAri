@@ -77,7 +77,7 @@ function observe(id) {
     assert.ok(Math.hypot(a.approach.x - p.x, a.approach.z - p.z) < 0.05, 'Exact approach: ' + id);
     assert.equal(simulation.querySolid({ x: a.approach.x, y: a.approach.y || 0, z: a.approach.z }), null);
   }
-  const target = a.reachTarget || a.target;
+  const target = a.control?.point() || a.reachTarget || a.target;
   if (target) {
     const architecturalIds = simulation.boxes.filter(box => /^(wall-|entry-closed|bed-door|bath-door)/.test(box.id)).map(box => box.id);
     const ignoreIds = new Set(simulation.boxes.filter(box => !architecturalIds.includes(box.id)).map(box => box.id));

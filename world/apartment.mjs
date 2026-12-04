@@ -1,3 +1,5 @@
+import {fixtureControl} from './fixture-control.mjs';
+
 // One connected 1BHK. World distances are metres; +Y is up.
 export const spawn = {x:3.3,y:0,z:4.25}
 export const tumblerSpawn = {x:1.45,y:.821,z:6.045}
@@ -205,10 +207,12 @@ export function buildApartment(ctx) {
     }
     const plate=group(shell,title+' switch unit',swX,1.17,swZ);plate.rotation.y=swAngle
     box(plate,'Switch plate',0,0,0,.172,.091,.018,m.cream,.005)
-    for(let i=-1;i<=1;i++)box(plate,'Rocker',i*.044,0,.012,.031,.054,.014,m.white,.003)
+    for(const i of [-1,1])box(plate,'Rocker',i*.044,0,.012,.031,.054,.014,m.white,.003)
+    const rocker=box(plate,'Fan switch',0,0,.014,.031,.054,.015,m.white,.003)
+    const control=fixtureControl(rocker,[0,.016,.0075],'press',v=>rocker.rotation.x=.18-.36*v,1)
     let on=true,rate=2.4
     updates.push(dt=>{rate+=(Number(on)*2.4-rate)*(1-Math.exp(-dt*.75));blades.rotation.y+=rate*dt})
-    action({id,x:swX+Math.sin(swAngle)*.3,z:swZ+Math.cos(swAngle)*.3,radius:1.08,kind:'toggle',reachTarget:{x:swX,y:1.17,z:swZ}, approach:{x:swX+Math.sin(swAngle)*.51,z:swZ+Math.cos(swAngle)*.51},label:b=>(b?'Switch off ':'Switch on ')+title.toLowerCase(),initial:true,onChange:b=>{on=b}})
+    action({id,x:swX+Math.sin(swAngle)*.3,z:swZ+Math.cos(swAngle)*.3,radius:1.08,kind:'toggle',control, approach:{x:swX+Math.sin(swAngle)*.51,z:swZ+Math.cos(swAngle)*.51},label:b=>(b?'Switch off ':'Switch on ')+title.toLowerCase(),initial:true,onChange:b=>{on=b}})
   }
   fan('living-fan','Living room fan',2.42,2.85,0x634637,2.42,.084,0)
   fan('bed-fan','Bedroom fan',7.25,2.03,0xcdc3aa,5.09,2.45,Math.PI/2)

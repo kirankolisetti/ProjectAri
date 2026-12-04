@@ -3,7 +3,7 @@ import { Body, Box, Cylinder, Plane, SAPBroadphase, Vec3, World } from './vendor
 const DT = 1 / 120;
 const GRAVITY = 9.81;
 const RADIUS = 0.225;
-const HEIGHT = 1.74;
+const HEIGHT = 68 * .0254; // Barefoot stature in metres.
 const STEP_UP = 0.16;
 const EPSILON = 0.00001;
 const CUP_RADIUS = 0.038;
@@ -43,7 +43,7 @@ function horizontalContact(box, x, z, radius) {
   return { x: box.cos * nx + box.sin * nz, z: -box.sin * nx + box.cos * nz, depth };
 }
 
-function segmentFraction(box, a, b, radius) {
+function segmentFraction(box, a, b, radius, allowExit) {
   const ax = a.x - box.x, az = a.z - box.z, dx = b.x - a.x, dz = b.z - a.z;
   let enter = 0, leave = 1;
   const axes = [
@@ -51,6 +51,12 @@ function segmentFraction(box, a, b, radius) {
     [a.y - box.y, b.y - a.y, box.h * 0.5 + radius],
     [box.sin * ax + box.cos * az, box.sin * dx + box.cos * dz, box.d * 0.5 + radius]
   ];
+  if(allowExit && axes.every(([p,,h])=>Math.abs(p)<=h+EPSILON)){
+    // Surface contact from the previous skin solve may be a fraction of a
+    // millimetre inside. Permit a tangential slide or escape by the near face.
+    const face=axes.reduce((a,b)=>a[2]-Math.abs(a[0])<b[2]-Math.abs(b[0])?a:b);
+    if(Math.sign(face[0])*face[1]>=-1e-9)return 1;
+  }
   for (const [from, delta, half] of axes) {
     if (Math.abs(delta) < EPSILON) {
       if (Math.abs(from) > half) return 1;
@@ -83,6 +89,7 @@ export class ApartmentSimulation {
     this.movingBoxes = new Map();
     this.timeBank = 0;
     this.player = {};
+    this.previousPlayer = {x: 0, z: 0};
     this.placePlayer(start);
     this.tumbler = null;
     this.cupBody = null;
@@ -100,6 +107,8 @@ export class ApartmentSimulation {
 
   placePlayer({ x, y = 0, z }) {
     this.timeBank = 0;
+    this.previousPlayer.x = x;
+    this.previousPlayer.z = z;
     Object.assign(this.player, {
       x, y, z, vx: 0, vy: 0, vz: 0, speed: 0, grounded: y <= EPSILON,
       radius: RADIUS, height: HEIGHT
@@ -152,16 +161,47 @@ export class ApartmentSimulation {
     this.world.broadphase.dirty = true;
   }
 
-  castSegment(a, b, radius = 0, { ignoreIds = [], filter = 'blocksCamera' } = {}) {
+  castSegment(a, b, radius = 0, { ignoreIds = [], filter = 'blocksCamera', allowExit=false } = {}) {
     let nearest = 1;
+    const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x),minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y);
+    const minZ=Math.min(a.z,b.z),maxZ=Math.max(a.z,b.z);
     if (a.y >= radius && b.y < radius) nearest = (a.y - radius) / (a.y - b.y);
     for (const box of this.boxes) {
       if (!box.enabled || !box[filter]) continue;
       if (ignoreIds instanceof Set ? ignoreIds.has(box.id) : ignoreIds.includes(box.id)) continue;
       updateBoxFrame(box);
-      nearest = Math.min(nearest, segmentFraction(box, a, b, radius));
+      // Most segments travel only a few millimetres. Reject disjoint bounds
+      // before testing each oriented slab, including the rotated radius padding.
+      const halfY=box.h/2+radius;
+      if(maxY<box.y-halfY || minY>box.y+halfY)continue;
+      const halfW=box.w/2+radius,halfD=box.d/2+radius,c=Math.abs(box.cos),s=Math.abs(box.sin);
+      const halfX=c*halfW+s*halfD,halfZ=s*halfW+c*halfD;
+      if(maxX<box.x-halfX || minX>box.x+halfX || maxZ<box.z-halfZ || minZ>box.z+halfZ)continue;
+      nearest = Math.min(nearest, segmentFraction(box, a, b, radius, allowExit));
+      if(nearest===0)return 0;
     }
     return nearest;
+  }
+
+  // Height of a walkable surface directly below a sole sample. The body
+  // cylinder can already overlap a threshold while a trailing foot is on tile.
+  supportHeightAt(x, z, maximum, approach=0) {
+    let height = 0;
+    for (const box of this.boxes) {
+      const top = box.y + box.h/2;
+      if (!box.enabled || !box.blocksPlayer || top <= height || top > maximum) continue;
+      const dx=x-box.x, dz=z-box.z;
+      const ex=Math.max(0,Math.abs(box.cos*dx-box.sin*dz)-box.w/2);
+      const ez=Math.max(0,Math.abs(box.sin*dx+box.cos*dz)-box.d/2);
+      if(ex===0 && ez===0){height=top;continue;}
+      // Raise the swing foot smoothly before the edge and lower it beyond
+      // the edge. Geometric queries use approach=0 and see the exact tread.
+      if(approach>0 && ex<approach && ez<approach){
+        const t=Math.min(1,Math.hypot(ex,ez)/approach);
+        height=Math.max(height,top*(1-t*t*(3-2*t)));
+      }
+    }
+    return height;
   }
 
   querySolid(point, radius = RADIUS, height = HEIGHT) {
@@ -178,7 +218,7 @@ export class ApartmentSimulation {
     this.cupBody = new Body({
       mass: 0.125, shape: new Cylinder(CUP_RADIUS, CUP_RADIUS * 0.79, CUP_HEIGHT, 16),
       position: new Vec3(position.x, position.y, position.z),
-      collisionFilterGroup: PROP, collisionFilterMask: SOLID | PERSON,
+      collisionFilterGroup: PROP, collisionFilterMask: SOLID | PERSON | PROP,
       angularDamping: 0.12, linearDamping: 0.025, sleepSpeedLimit: 0.32, sleepTimeLimit: 0.45
     });
     this.world.addBody(this.cupBody);
@@ -257,7 +297,18 @@ export class ApartmentSimulation {
     return this.player;
   }
 
+  // Draw between the last two collision-resolved positions. A display frame may
+  // contain zero, one or several physics ticks, even during a steady walk.
+  samplePlayerXZ(out) {
+    const alpha = clamp(this.timeBank / DT, 0, 1);
+    out.x = this.previousPlayer.x + (this.player.x - this.previousPlayer.x) * alpha;
+    out.z = this.previousPlayer.z + (this.player.z - this.previousPlayer.z) * alpha;
+    return out;
+  }
+
   step(input) {
+    this.previousPlayer.x = this.player.x;
+    this.previousPlayer.z = this.player.z;
     for (const box of this.boxes) this.syncBox(box);
     // Drive hinges at the same rate as the loose prop. A kinematic body with
     // surface velocity can wake, tip and push a sleeping cup on contact.
@@ -278,13 +329,13 @@ export class ApartmentSimulation {
     this.playerBody.velocity.set(p.vx, p.vy, p.vz);
     this.playerBody.aabbNeedsUpdate = true;
     if (this.tumbler?.held) this.followHand(input.hand);
-    if (this.tumbler && !this.tumbler.held) {
+    if (this.looseHousehold || this.tumbler && !this.tumbler.held) {
       this.world.step(DT);
-      this.copyCupState();
+      if(this.tumbler && !this.tumbler.held)this.copyCupState();
     }
   }
 
-  movePlayer({ x = 0, z = 0, run = false }) {
+  movePlayer({ x = 0, z = 0, run = false, limitStep }) {
     const p = this.player;
     const amount = Math.hypot(x, z);
     const targetScale = (run ? 2.7 : 1.43) / Math.max(1, amount);
@@ -295,6 +346,10 @@ export class ApartmentSimulation {
     p.vx += diffX * ratio;
     p.vz += diffZ * ratio;
     const oldX = p.x, oldZ = p.z;
+    if(limitStep){
+      const {dx,dz}=limitStep(p,p.vx*DT,p.vz*DT);
+      p.vx=dx/DT;p.vz=dz/DT;
+    }
     p.x += p.vx * DT;
     p.z += p.vz * DT;
 

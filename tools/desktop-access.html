@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- foreground recorder -->
+<title>Ari · Desktop validation</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ec;color:#223532;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1300px;margin:auto;padding:1rem 1.5rem}h1{font-size:1.6rem;margin:.2rem 0 .5rem}p{margin:.3rem 0}
+iframe{display:block;width:100%;height:65vh;min-height:300px;border:1px solid #8a9b96;border-radius:6px;background:#172523;margin:.8rem 0}
+nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}a{color:#075d50}button{font:inherit;color:#fff;background:#215e4d;border:0;border-radius:5px;padding:.35rem .8rem;cursor:pointer}
+body.endurance {background:#19241e;color:white} body.endurance main {max-width:none;padding:0}
+body.endurance iframe {border:0;border-radius:0;margin:0 auto;min-height:0} body.endurance header {font-size:14px;text-align:center;padding:3px}
+body.endurance details {max-width:95vw;margin:auto} body.endurance pre {max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+</style></head><body><main><h1>Project Ari desktop validation</h1>
+<p id="chrome" role="status">Checking the packaged apartment in Chrome. Keep this tab in front.</p>
+<p id="blender" role="status">Checking Blender playback.</p>
+<iframe id="game" title="Packaged apartment checks"></iframe>
+<nav><button id="retry" type="button">Run Chrome check again</button><a href="/play">Play apartment</a><a href="/?run=foreground">Run matched foreground endurance</a><a href="/?run=foreground&amp;records=1">Saved foreground records</a><a href="/baseline">10-minute baseline</a><a href="/candidate">60-minute candidate</a></nav>
+</main><script>
+const view = document.getElementById('game');
+const chromeStatus = document.getElementById('chrome');
+let generation = 0;
+function run() {
+  const id = ++generation;
+  const started = performance.now();
+  chromeStatus.textContent = 'Checking the packaged apartment in Chrome. Keep this tab in front.';
+  view.src = '/qa?access=' + id;
+  async function poll() {
+    if (id !== generation) return;
+    const doc = view.contentDocument;
+    const smoke = view.contentWindow?.projectAriSmoke;
+    if ((!smoke || smoke.status === 'running') && performance.now()-started < 150000) {
+      setTimeout(poll, 250);return;
+    }
+    const gl = doc?.getElementById('view')?.getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
+    const brands = navigator.userAgentData?.brands || [];
+    const macChrome = /Mac/.test(navigator.platform) && (brands.some(b=>b.brand==='Google Chrome') ||
+      (!brands.length && /Chrome\//.test(navigator.userAgent) && !/Edg\/|OPR\//.test(navigator.userAgent)));
+    const report = {at:new Date().toISOString(),macChrome,webgl2:Boolean(gl),renderer,
+      visible: document.visibilityState === 'visible',focused:document.hasFocus(),userAgent:navigator.userAgent,
+      viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,elapsedMs:Math.round(performance.now()-started),
+      smoke:smoke || {status:'timeout',message:'The packaged QA did not finish.',checks:[]}};
+    try {
+      const response = await fetch('/chrome-result', {method:'POST',headers:{'Content-Type':'application/json','X-Ari-Check':'__CHECK_TOKEN__'},body:JSON.stringify(report)});
+      if (!response.ok) throw Error('Could not save the local result ('+response.status+').');
+      const result = await response.json();
+      const detail = report.smoke.message || (!report.visible || !report.focused ? 'Bring Chrome to the foreground and run the check again.' :
+        !macChrome ? 'Open in macOS Google Chrome.' : !renderer ? 'A hardware renderer could not be identified.' : renderer);
+      chromeStatus.textContent = result.status === 'passed' ? 'Chrome passed · '+renderer+' · Ari loaded, walked, paused and resumed.' : 'Chrome check failed · '+detail;
+    } catch (error) { chromeStatus.textContent = error.message; }
+  }
+  view.addEventListener('load',poll,{once:true});
+}
+async function checkBlender(){
+  const status=document.getElementById('blender');
+  try{
+    const response=await fetch('/blender-status');if(!response.ok)throw Error('Unable to read Blender status.');
+    const record=await response.json();status.textContent=record.status==='passed'?'Blender '+record.blender+' passed the six-motion playback check.':
+      record.status==='failed'?'Blender check failed · '+record.error:'Blender is importing and evaluating Ari’s six motions.';
+    if(!['passed','failed'].includes(record.status))setTimeout(checkBlender,1500);
+  }catch(error){status.textContent=error.message;}
+}
+document.getElementById('retry').onclick=run;
+async function foregroundPair() {
+  document.body.className = 'endurance';
+  document.title = 'Ari · Foreground endurance';
+  const main = document.querySelector('main');
+  const header = document.createElement('header');
+  header.setAttribute('role','status');
+  const archive = document.createElement('section');
+  main.replaceChildren(header, view, archive);
+  view.title = 'Foreground endurance workload';
+  const width = Math.min(1440, Math.floor(innerWidth / 8) * 8);
+  const height = Math.min(720, Math.floor((innerHeight - 60) / 8) * 8);
+  view.style.width = width + 'px';
+  view.style.height = height + 'px';
+  const recorder = Boolean(document.querySelector('meta[name="foreground-recorder"]'));
+  const db = await new Promise((resolve,reject) => {
+    const request = indexedDB.open('ari-foreground-records',1);
+    request.onupgradeneeded = () => request.result.createObjectStore('records',{keyPath:'startedAt'});
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }).catch(() => null);
+  function showRecord(record) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = record.mode + ' · ' + record.startedAt + ' · ' + record.status + ' · ' + record.scoredWallSeconds.toFixed(1) + ' scored seconds';
+    const content = document.createElement('pre');
+    const download = document.createElement('a');
+    download.download = 'ProjectAri-' + record.mode + '-' + record.endedAt.replace(/[:.]/g,'-') + '.json';
+    download.textContent = 'Download ' + (record.mode === 'endurance-baseline' ? 'baseline' : 'candidate') + ' JSON';
+    details.addEventListener('toggle',() => {
+      if (details.open) {
+        content.textContent = JSON.stringify(record);
+        download.href = URL.createObjectURL(new Blob([content.textContent],{type:'application/json'}));
+      } else {
+        URL.revokeObjectURL(download.href);
+        download.removeAttribute('href');
+        content.textContent = '';
+      }
+    });
+    details.append(summary,download,content);
+    archive.append(details);
+    return details;
+  }
+  async function save(record) {
+    const details = showRecord(record);
+    const browserCopy = db && new Promise((resolve,reject) => {
+      const tx = db.transaction('records','readwrite');
+      tx.objectStore('records').put(record);
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    }).then(() => true,() => false);
+    if (recorder) {
+      for (const delay of [0,1000,3000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve,delay));
+        try {
+          await sendToLauncher('/foreground-result',record);
+          return;
+        } catch (error) {
+          header.textContent = error.message;
+        }
+      }
+    }
+    if (await browserCopy) {
+      if (recorder) details.querySelector('summary').append(' · Saved in browser storage only');
+      return;
+    }
+    throw Error('Automatic saving failed. The run record is still available on this page.');
+  }
+  async function sendToLauncher(path,record) {
+    if (!recorder) return;
+    const response = await fetch(path,{method:'POST',headers:{
+      'Content-Type':'application/json','X-Ari-Check':'__CHECK_TOKEN__'
+    },body:JSON.stringify(record)});
+    if (!response.ok) throw Error('The launcher could not save ' + path + ' (' + response.status + ').');
+  }
+  if (new URLSearchParams(location.search).has('records')) {
+    view.remove(); header.textContent = 'Saved foreground run records';
+    if (!db) { header.textContent = 'Browser archive unavailable.'; return; }
+    const request = db.transaction('records').objectStore('records').getAll();
+    request.onsuccess = () => request.result.forEach(showRecord);
+    return;
+  }
+  const nextFrame = () => new Promise(resolve => setTimeout(resolve,1000));
+  const candidateOnly = new URLSearchParams(location.search).get('build') === 'candidate';
+  const builds = candidateOnly ? ['candidate'] : ['baseline','candidate'];
+  const windowInterruptions = new Set(['Window lost focus','Document became hidden',
+    'Viewport or display scale changed during the comparison','Game viewport was clipped by the Chrome window']);
+  function viewportFits() {
+    const bounds = view.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  }
+  async function waitForStableWindow(game,start) {
+    let changed = performance.now();
+    let scale = devicePixelRatio;
+    const reset = () => { changed = performance.now(); };
+    window.addEventListener('resize',reset);
+    window.addEventListener('blur',reset);
+    window.addEventListener('focus',reset);
+    document.addEventListener('visibilitychange',reset);
+    try {
+      while (true) {
+        if (!game.projectAriEndurance || start.disabled || !document.hasFocus() || document.hidden ||
+            !viewportFits() || scale !== devicePixelRatio) reset();
+        else if (performance.now() - changed >= 3000) return;
+        scale = devicePixelRatio;
+        await nextFrame();
+      }
+    } finally {
+      window.removeEventListener('resize',reset);
+      window.removeEventListener('blur',reset);
+      window.removeEventListener('focus',reset);
+      document.removeEventListener('visibilitychange',reset);
+    }
+  }
+  async function runBuild(mode) {
+    header.textContent = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + width + ' × ' + height + ' · Waiting for a stable, focused window';
+    const loaded = new Promise(resolve => view.addEventListener('load',resolve,{once:true}));
+    view.src = '/' + mode;
+    await loaded;
+    const game = view.contentWindow;
+    const start = game.document.getElementById('start');
+    if (!start) throw Error('The packaged ' + mode + ' page could not load.');
+    await waitForStableWindow(game,start);
+    header.textContent = mode + ' · ' + width + ' × ' + height + ' · Keep Chrome in front';
+    // Standalone QA packages download their own JSON. The paired launcher owns persistence.
+    game.document.addEventListener('click',event => {
+      if (!event.isTrusted && event.target.closest?.('a[download]')) event.preventDefault();
+    },true);
+    game.focus(); start.click();
+    let clipped = false;
+    const checkSize = () => {
+      if (!viewportFits()) clipped = true;
+    };
+    checkSize();
+    window.addEventListener('resize',checkSize);
+    let record = game.projectAriEndurance;
+    const clock = game.document.getElementById('qa-status');
+    while (!['passed','failed'].includes(record.status)) {
+      await nextFrame();
+      checkSize();
+      const minute = clock.textContent.replace(/ \d+s$/, '');
+      const title = (mode === 'baseline' ? 'Baseline' : 'Candidate') + ' · ' + minute;
+      if (document.title !== title) {
+        document.title = title;
+        if (record.startedAt && record.status === 'running') {
+          const latestMinute = record.minutes.at(-1);
+          sendToLauncher('/foreground-progress',{mode:record.mode,startedAt:record.startedAt,
+            status:record.status,clock:minute,scored:latestMinute?.scored,elapsedSeconds:latestMinute?.t,
+            checkpoints:record.checkpoints.length}).catch(error => { header.textContent = error.message; });
+        }
+      }
+    }
+    window.removeEventListener('resize',checkSize);
+    if (clipped) {
+      record = {...record,status:'failed',failures:[...record.failures,{message:'Game viewport was clipped by the Chrome window'}]};
+    }
+    await save(record);
+    return record;
+  }
+  for (const mode of builds) {
+    let record;
+    do {
+      record = await runBuild(mode);
+      const windowInterrupted = record.status === 'failed' && record.failures.length > 0 &&
+        record.failures.every(failure => windowInterruptions.has(failure.message));
+      if (!windowInterrupted) break;
+      if (record.scoreStart != null || record.scoredWallSeconds > 0) {
+        if (candidateOnly) {
+          // The interrupted record is saved. Start a new page so the previous run's heap is released.
+          location.reload();
+          return;
+        }
+        break;
+      }
+    } while (true);
+    if (mode === 'candidate' && record.scoredWallSeconds < 3600) {
+      header.textContent = mode + ' stopped · ' + (record.failures.at(-1)?.message || record.status);
+      return;
+    }
+  }
+  document.title = 'Ari · Foreground runs finished';
+  header.textContent = 'Testing finished. Open a run record below to inspect the results.';
+}
+if (new URLSearchParams(location.search).get('run') === 'foreground') {
+  foregroundPair().catch(error => { document.querySelector('header').textContent = error.message; });
+} else { run();checkBlender(); }
+</script></body></html>

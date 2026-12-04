@@ -1,0 +1,1631 @@
+{
+  "baselineCommit": "4f2d1554d54e0a66955b28dadc0f2c748a6345fc",
+  "sha256": {
+    "bindGlb": "b0c6693dfa95a63638627a2a33103dde2873d2dc58cc7546c72b1dd5cd7c89a1",
+    "motionGlb": "a150fa33a303ec615f3c52a1df97ec0faab4999123ec7b33d6a87bedaad807bd",
+    "playHtml": "fcc1d90f11f9660f1479b8ca37db8e8a749b930bdb01a4c4a6fb48ed0819e042",
+    "qaHtml": "b9ffccfd3b689fc4e20d271588258367ccae1de776b95bce30153c770db31994"
+  },
+  "geometry": {
+    "stature_cm": 172.72,
+    "neck_reference_width_rms_mm": 1.55,
+    "feet_length_cm": {
+      "right": 25.73,
+      "left": 25.73
+    },
+    "segments": {
+      "upper_arm": {
+        "joint_segment_cm": 27.71,
+        "girth_cm": 37.78
+      },
+      "forearm": {
+        "joint_segment_cm": 26.44,
+        "girth_cm": 26.32
+      },
+      "wrist": {
+        "joint_segment_cm": 26.44,
+        "girth_cm": 18.83
+      },
+      "thigh": {
+        "joint_segment_cm": 41.98,
+        "girth_cm": 54.38
+      },
+      "calf": {
+        "joint_segment_cm": 36.87,
+        "girth_cm": 37.83
+      }
+    },
+    "eyes_image_order": [
+      {
+        "outer_corner_inclination_deg": -2.45,
+        "width_frontal_mm": 29.71,
+        "open_height_mm": 10.85,
+        "closed_vertical_gap_mm": 0.21,
+        "closed_surface_gap_mm": 0.22
+      },
+      {
+        "outer_corner_inclination_deg": -1.59,
+        "width_frontal_mm": 30.51,
+        "open_height_mm": 10.45,
+        "closed_vertical_gap_mm": 0.06,
+        "closed_surface_gap_mm": 0.09
+      }
+    ]
+  },
+  "unit": "world-space metres unless a field gives its unit; angle comparisons are sign-invariant local quaternions",
+  "isolatedRig": {
+    "before": [
+      {
+        "rate": 30,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 2.874,
+        "terminalToeDeg": [
+          0,
+          0.016
+        ],
+        "heelAboveBallMm": 33.16,
+        "midSwingToeClearanceMm": 58.25,
+        "hingeDeg": {
+          "Spine": 36.12,
+          "Spine1": 0.081,
+          "Spine2": 0.081,
+          "Neck": 59.574,
+          "Head": 43.799,
+          "RightShoulder": 0.034
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": 60,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 2.874,
+        "terminalToeDeg": [
+          0,
+          0.016
+        ],
+        "heelAboveBallMm": 33.16,
+        "midSwingToeClearanceMm": 58.25,
+        "hingeDeg": {
+          "Spine": 36.117,
+          "Spine1": 0.078,
+          "Spine2": 0.078,
+          "Neck": 59.567,
+          "Head": 43.789,
+          "RightShoulder": 0.034
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": 120,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 3.223,
+        "terminalToeDeg": [
+          0,
+          0.016
+        ],
+        "heelAboveBallMm": 33.16,
+        "midSwingToeClearanceMm": 58.25,
+        "hingeDeg": {
+          "Spine": 36.118,
+          "Spine1": 0.079,
+          "Spine2": 0.079,
+          "Neck": 59.571,
+          "Head": 43.794,
+          "RightShoulder": 0.034
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": "variable",
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 3.127,
+        "terminalToeDeg": [
+          0,
+          0.016
+        ],
+        "heelAboveBallMm": 33.079,
+        "midSwingToeClearanceMm": 58.665,
+        "hingeDeg": {
+          "Spine": 36.117,
+          "Spine1": 0.078,
+          "Spine2": 0.078,
+          "Neck": 59.568,
+          "Head": 43.79,
+          "RightShoulder": 0.034
+        },
+        "maxSegmentLengthChangeMm": 0
+      }
+    ],
+    "after": [
+      {
+        "rate": 30,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 0.841,
+        "terminalToeDeg": [
+          16.324,
+          16.266
+        ],
+        "heelAboveBallMm": 49.467,
+        "midSwingToeClearanceMm": 58.518,
+        "hingeDeg": {
+          "Spine": 28.271,
+          "Spine1": 6.785,
+          "Spine2": 6.842,
+          "Neck": 27.842,
+          "Head": 20.988,
+          "RightShoulder": 8.843
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": 60,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 0.841,
+        "terminalToeDeg": [
+          16.324,
+          16.279
+        ],
+        "heelAboveBallMm": 49.467,
+        "midSwingToeClearanceMm": 58.518,
+        "hingeDeg": {
+          "Spine": 28.267,
+          "Spine1": 6.781,
+          "Spine2": 6.839,
+          "Neck": 27.835,
+          "Head": 20.981,
+          "RightShoulder": 8.843
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": 120,
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 0.865,
+        "terminalToeDeg": [
+          16.326,
+          16.279
+        ],
+        "heelAboveBallMm": 49.535,
+        "midSwingToeClearanceMm": 58.518,
+        "hingeDeg": {
+          "Spine": 28.269,
+          "Spine1": 6.783,
+          "Spine2": 6.84,
+          "Neck": 27.839,
+          "Head": 20.984,
+          "RightShoulder": 8.843
+        },
+        "maxSegmentLengthChangeMm": 0
+      },
+      {
+        "rate": "variable",
+        "flatSupports": [
+          4,
+          4
+        ],
+        "ballSlipMm": 1.079,
+        "terminalToeDeg": [
+          16.299,
+          16.329
+        ],
+        "heelAboveBallMm": 49.549,
+        "midSwingToeClearanceMm": 58.924,
+        "hingeDeg": {
+          "Spine": 28.267,
+          "Spine1": 6.781,
+          "Spine2": 6.839,
+          "Neck": 27.835,
+          "Head": 20.981,
+          "RightShoulder": 8.843
+        },
+        "maxSegmentLengthChangeMm": 0
+      }
+    ]
+  },
+  "priorFixturePadToHardwareAtSwitch60Hz": [
+    {
+      "id": "kitchen-tap",
+      "on": true,
+      "gapMm": 104.32006156415312
+    },
+    {
+      "id": "kitchen-tap",
+      "on": false,
+      "gapMm": 122.68157541620046
+    },
+    {
+      "id": "basin-tap",
+      "on": true,
+      "gapMm": 88.33977942618823
+    },
+    {
+      "id": "basin-tap",
+      "on": false,
+      "gapMm": 98.44988330962016
+    },
+    {
+      "id": "shower",
+      "on": true,
+      "gapMm": 116.77924823701956
+    },
+    {
+      "id": "shower",
+      "on": false,
+      "gapMm": 111.11645323703338
+    },
+    {
+      "id": "bed-fan",
+      "on": false,
+      "gapMm": 127.79266181309268
+    },
+    {
+      "id": "bed-fan",
+      "on": true,
+      "gapMm": 127.78847116136357
+    },
+    {
+      "id": "television",
+      "on": true,
+      "gapMm": 108.18258432231329
+    },
+    {
+      "id": "television",
+      "on": false,
+      "gapMm": 108.22066895353967
+    },
+    {
+      "id": "living-fan",
+      "on": false,
+      "gapMm": 127.38253300829786
+    },
+    {
+      "id": "living-fan",
+      "on": true,
+      "gapMm": 127.39248288054225
+    }
+  ],
+  "playback": {
+    "clips": 5,
+    "checkedFrames": 593,
+    "jointsPerFrame": 52,
+    "maxMm": 0.0004798730126122225,
+    "maxDegrees": 4.747472828244899e-05
+  },
+  "editorImport": "Blender 4.0.1 stopped in Metal startup before GLB import. Game and exported glTF compared independently.",
+  "localSuites": [
+    {
+      "scenario": "apartment/30",
+      "observed": "passed",
+      "checks": 26
+    },
+    {
+      "scenario": "posture/30",
+      "observed": "passed",
+      "checks": 18
+    },
+    {
+      "scenario": "handling/30",
+      "observed": "passed",
+      "checks": 33
+    },
+    {
+      "scenario": "apartment/60",
+      "observed": "passed",
+      "checks": 26
+    },
+    {
+      "scenario": "posture/60",
+      "observed": "passed",
+      "checks": 18
+    },
+    {
+      "scenario": "handling/60",
+      "observed": "passed",
+      "checks": 33
+    },
+    {
+      "scenario": "apartment/120",
+      "observed": "passed",
+      "checks": 26
+    },
+    {
+      "scenario": "posture/120",
+      "observed": "passed",
+      "checks": 18
+    },
+    {
+      "scenario": "handling/120",
+      "observed": "passed",
+      "checks": 33
+    },
+    {
+      "scenario": "handling/variable",
+      "observed": "passed",
+      "checks": 33
+    },
+    {
+      "scenario": "apartment/variable",
+      "observed": "passed",
+      "checks": 26
+    },
+    {
+      "scenario": "smoke",
+      "observed": "passed",
+      "checks": 4
+    },
+    {
+      "scenario": "tumbler",
+      "observed": "passed",
+      "checks": 9
+    },
+    {
+      "scenario": "no WebGL",
+      "observed": "blocked",
+      "checks": 1
+    },
+    {
+      "scenario": "missing rig",
+      "observed": "failed",
+      "checks": 1
+    },
+    {
+      "scenario": "lost during load",
+      "observed": "blocked",
+      "checks": 1
+    },
+    {
+      "scenario": "lost during compile",
+      "observed": "blocked",
+      "checks": 1
+    }
+  ],
+  "localCharacterAndInput": [
+    "0.2 m/s midstance max drift, cm at 30/60/120 Hz: 0.09 / 0.09 / 0.09",
+    "0.4 m/s midstance max drift, cm at 30/60/120 Hz: 0.18 / 0.18 / 0.18",
+    "0.6 m/s midstance max drift, cm at 30/60/120 Hz: 0.27 / 0.27 / 0.27",
+    "1.4 m/s midstance max drift, cm at 30/60/120 Hz: 0.47 / 0.49 / 0.50",
+    "Braking at 8.5 m/s², worst planted-sole travel at 30/60/120 Hz: 0.10 cm",
+    "Braking at 14 m/s², worst planted-sole travel at 30/60/120 Hz: 0.19 cm",
+    "Neutral sole to scalp: 172.70 cm. Continuous closed skin and animated neck seams verified.",
+    "Standing shoulder silhouette across seven sleeve rows: 4.49 mm RMS.",
+    "Stationary +90/−180/fast +180 at 30 Hz, cumulative support-foot travel in cm: 0.35 / 0.83 / 0.83",
+    "Stationary +90/−180/fast +180 at 60 Hz, cumulative support-foot travel in cm: 0.36 / 0.83 / 0.84",
+    "Stationary +90/−180/fast +180 at 120 Hz, cumulative support-foot travel in cm: 0.37 / 0.83 / 0.84",
+    "Full sip wrist contour 91.34% of bind, bend 28.42 degrees.",
+    "Sip contact at 30/60/120 Hz: maximum lower-lip to rim gap 0.00 cm; returned upright.",
+    "Tumbler pad error 0.50 mm, deepest vertex 0.50 mm, minimum thumb opposition 161.9 degrees.",
+    "Finger shaft width change across approach, closure, sip and release: thumb 0.11%, all five digits at most 2.97%. Digit lengths and scales fixed.",
+    "Seat 0.48 m, sole heights in mm: 1.0 / 1.0",
+    "Seat 0.56 m, sole heights in mm: 1.0 / 1.0",
+    "PASS E starts and stops tap, distal index-to-lever gap 0.2 cm",
+    "PASS E starts and stops tap, distal index-to-lever gap 0.2 cm",
+    "PASS E starts and stops tap, distal index-to-lever gap 0.2 cm"
+  ],
+  "webgl": {
+    "handling": {
+      "suite": "household-handling-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.259,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "remote has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "hand": "right",
+              "contacts": {
+                "Thumb3": 0,
+                "Index3": 0.01,
+                "Middle3": -0.32,
+                "Ring3": 0.03,
+                "Pinky3": 0.03
+              },
+              "buttonGapMm": 7.54,
+              "errorMm": 0.32,
+              "overlapMm": 0.32,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 10.16,
+              "forwardMm": 231,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 95.79,
+                  "perimeterPct": 97.83
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 97.82,
+                  "perimeterPct": 98.8
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 97.12,
+                  "perimeterPct": 96.37
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            null
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 2.93
+        },
+        {
+          "name": "remote use retains the grip",
+          "status": "passed",
+          "hands": [
+            {
+              "hand": "right",
+              "contacts": {
+                "Thumb3": -0.01,
+                "Index3": 0.01,
+                "Middle3": -0.32,
+                "Ring3": 0.03,
+                "Pinky3": 0.03
+              },
+              "buttonGapMm": 0.04,
+              "errorMm": 0.32,
+              "overlapMm": 0.32,
+              "bodyOverlapMm": 0
+            }
+          ]
+        },
+        {
+          "name": "Remote exposes the button face and points at the screen during the press",
+          "status": "passed",
+          "aimDeg": 0,
+          "faceUp": 0.983
+        },
+        {
+          "name": "Remote button changes the actual television",
+          "status": "passed",
+          "on": true
+        },
+        {
+          "name": "remote releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.435,
+          "speedMps": 0,
+          "supported": false,
+          "asleep": true
+        },
+        {
+          "name": "remote has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "hand": "right",
+              "contacts": {
+                "Thumb3": 0,
+                "Index3": 0.01,
+                "Middle3": -0.32,
+                "Ring3": 0.03,
+                "Pinky3": 0.03
+              },
+              "buttonGapMm": 7.54,
+              "errorMm": 0.32,
+              "overlapMm": 0.32,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 10.15,
+              "forwardMm": 232,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 95.79,
+                  "perimeterPct": 97.83
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 97.81,
+                  "perimeterPct": 98.8
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 97.12,
+                  "perimeterPct": 96.37
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            null
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 2.93
+        },
+        {
+          "name": "remote releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.435,
+          "speedMps": 0,
+          "supported": false,
+          "asleep": true
+        },
+        {
+          "name": "book has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Thumb3": 0.01,
+                "Index3": 0.72,
+                "Middle3": 0.04,
+                "Ring3": 0.77,
+                "Pinky3": 0
+              },
+              "hand": "right",
+              "contacts": {
+                "Thumb3": -0.37,
+                "Index3": -0.87,
+                "Middle3": -0.75,
+                "Ring3": -0.71,
+                "Pinky3": -0.53
+              },
+              "errorMm": 0.87,
+              "overlapMm": 0.87,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 24.35,
+              "forwardMm": 252,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 95.96,
+                  "perimeterPct": 97.77
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 96.1,
+                  "perimeterPct": 97.94
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 98.82,
+                  "perimeterPct": 98.6
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            5
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 2.29
+        },
+        {
+          "name": "book use retains the grip",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Thumb3": 0.01,
+                "Index3": 0.72,
+                "Middle3": 0.04,
+                "Ring3": 0.77,
+                "Pinky3": 0
+              },
+              "hand": "right",
+              "contacts": {
+                "Thumb3": -0.37,
+                "Index3": -0.87,
+                "Middle3": -0.75,
+                "Ring3": -0.71,
+                "Pinky3": -0.53
+              },
+              "errorMm": 0.87,
+              "overlapMm": 0.87,
+              "bodyOverlapMm": 0
+            }
+          ]
+        },
+        {
+          "name": "book releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.01,
+          "speedMps": 0.006,
+          "supported": true,
+          "asleep": false
+        },
+        {
+          "name": "box has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Index2": 0.06,
+                "Middle2": 0.14,
+                "Ring2": 0.01,
+                "Pinky2": 5.44
+              },
+              "thumbIndexClearanceMm": 2.32,
+              "hand": "right",
+              "contacts": {
+                "Index2": 0.06,
+                "Middle2": -0.17,
+                "Ring2": -0.01,
+                "Pinky2": -1.61
+              },
+              "errorMm": 1.61,
+              "overlapMm": 1.61,
+              "bodyOverlapMm": 0
+            },
+            {
+              "supportMm": {
+                "Index2": 0.59,
+                "Middle2": 1.12,
+                "Ring2": 1.43,
+                "Pinky2": 5.57
+              },
+              "thumbIndexClearanceMm": 3.94,
+              "hand": "left",
+              "contacts": {
+                "Index2": 0.59,
+                "Middle2": 1.12,
+                "Ring2": 1.43,
+                "Pinky2": 0.3
+              },
+              "errorMm": 1.43,
+              "overlapMm": 0,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 27.15,
+              "forwardMm": 245,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 95.33,
+                  "perimeterPct": 98
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 97.88,
+                  "perimeterPct": 100.28
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 99.66,
+                  "perimeterPct": 99.46
+                }
+              ]
+            },
+            {
+              "angle": 27.21,
+              "forwardMm": 244,
+              "sections": [
+                {
+                  "name": "LeftWrist",
+                  "count": 28,
+                  "minPct": 96.47,
+                  "perimeterPct": 98.55
+                },
+                {
+                  "name": "LeftDistalForearm",
+                  "count": 28,
+                  "minPct": 96.96,
+                  "perimeterPct": 99.51
+                },
+                {
+                  "name": "LeftThumbBase",
+                  "count": 10,
+                  "minPct": 96.31,
+                  "perimeterPct": 98.89
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            3,
+            3
+          ],
+          "pickupGapMm": [
+            0,
+            0
+          ],
+          "maxWidthChangePct": 3.25
+        },
+        {
+          "name": "Packed box loads both hands and limits running",
+          "status": "passed",
+          "speedMps": 0.92
+        },
+        {
+          "name": "Both box handles stay under load through the bedroom door",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Index2": 0.06,
+                "Middle2": 0.14,
+                "Ring2": 0.01,
+                "Pinky2": 5.44
+              },
+              "thumbIndexClearanceMm": 2.32,
+              "hand": "right",
+              "contacts": {
+                "Index2": 0.06,
+                "Middle2": -0.17,
+                "Ring2": -0.01,
+                "Pinky2": -1.61
+              },
+              "errorMm": 1.61,
+              "overlapMm": 1.61,
+              "bodyOverlapMm": 0
+            },
+            {
+              "supportMm": {
+                "Index2": 0.59,
+                "Middle2": 1.12,
+                "Ring2": 1.43,
+                "Pinky2": 5.57
+              },
+              "thumbIndexClearanceMm": 3.94,
+              "hand": "left",
+              "contacts": {
+                "Index2": 0.59,
+                "Middle2": 1.12,
+                "Ring2": 1.43,
+                "Pinky2": 0.3
+              },
+              "errorMm": 1.43,
+              "overlapMm": 0,
+              "bodyOverlapMm": 0
+            }
+          ]
+        },
+        {
+          "name": "box releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.903,
+          "speedMps": 0,
+          "supported": false,
+          "asleep": true
+        },
+        {
+          "name": "Both hands retain the box until its carton reaches the table",
+          "status": "passed",
+          "setDownGapsMm": [
+            0,
+            0.00014635740161274182
+          ]
+        },
+        {
+          "name": "case has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Index2": 0.06,
+                "Middle2": 0.14,
+                "Ring2": 0.01,
+                "Pinky2": 5.44
+              },
+              "thumbIndexClearanceMm": 2.32,
+              "hand": "right",
+              "contacts": {
+                "Index2": 0.06,
+                "Middle2": -0.17,
+                "Ring2": -0.01,
+                "Pinky2": -1.61
+              },
+              "errorMm": 1.61,
+              "overlapMm": 1.61,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 15.58,
+              "forwardMm": 127,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 97.9,
+                  "perimeterPct": 99.11
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 97.66,
+                  "perimeterPct": 99.78
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 99.66,
+                  "perimeterPct": 99.46
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            3
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 3.25
+        },
+        {
+          "name": "case releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.118,
+          "speedMps": 0.054,
+          "supported": true,
+          "asleep": false
+        },
+        {
+          "name": "bucket has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "supportMm": {
+                "Index2": 0.05,
+                "Middle2": 0.02,
+                "Ring2": 0.03,
+                "Pinky2": 2.59
+              },
+              "thumbIndexClearanceMm": 2.32,
+              "hand": "right",
+              "contacts": {
+                "Index2": 0.05,
+                "Middle2": -0.07,
+                "Ring2": -0.03,
+                "Pinky2": -1.83
+              },
+              "errorMm": 1.83,
+              "overlapMm": 1.83,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 32.11,
+              "forwardMm": 298,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 94.69,
+                  "perimeterPct": 97.16
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 96.12,
+                  "perimeterPct": 99.36
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 99.67,
+                  "perimeterPct": 99.46
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            4
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 2.83
+        },
+        {
+          "name": "Bucket clears the bathroom doorway beside the body",
+          "status": "passed",
+          "angle": 19.06,
+          "forwardMm": 188
+        },
+        {
+          "name": "bucket releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.215,
+          "speedMps": 0.004,
+          "supported": true,
+          "asleep": false
+        },
+        {
+          "name": "bottle has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "capClearanceMm": 48.02,
+              "hand": "right",
+              "contacts": {
+                "Thumb3": -0.8,
+                "Index3": -0.1,
+                "Middle3": -0.14,
+                "Ring3": -0.1,
+                "Pinky3": -0.74
+              },
+              "errorMm": 0.8,
+              "overlapMm": 0.8,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 22.15,
+              "forwardMm": 217,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 95.41,
+                  "perimeterPct": 97.33
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 99,
+                  "perimeterPct": 100.75
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 98.34,
+                  "perimeterPct": 98.85
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            null
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 3.07
+        },
+        {
+          "name": "bottle use retains the grip",
+          "status": "passed",
+          "hands": [
+            {
+              "capClearanceMm": 48.02,
+              "hand": "right",
+              "contacts": {
+                "Thumb3": -0.8,
+                "Index3": -0.1,
+                "Middle3": -0.14,
+                "Ring3": -0.1,
+                "Pinky3": -0.74
+              },
+              "errorMm": 0.8,
+              "overlapMm": 0.8,
+              "bodyOverlapMm": 0
+            }
+          ]
+        },
+        {
+          "name": "bottle releases to a finite physical support",
+          "status": "passed",
+          "heightM": 1.025,
+          "speedMps": 0.019,
+          "supported": true,
+          "asleep": false
+        },
+        {
+          "name": "ladle has the intended skin contacts and preserves finger width",
+          "status": "passed",
+          "hands": [
+            {
+              "hand": "right",
+              "contacts": {
+                "Thumb3": 0.07,
+                "Index3": -0.12,
+                "Middle3": -0.07
+              },
+              "errorMm": 0.12,
+              "overlapMm": 0.12,
+              "bodyOverlapMm": 0
+            }
+          ],
+          "arms": [
+            {
+              "angle": 5.16,
+              "forwardMm": 188,
+              "sections": [
+                {
+                  "name": "RightWrist",
+                  "count": 29,
+                  "minPct": 94.98,
+                  "perimeterPct": 97.83
+                },
+                {
+                  "name": "RightDistalForearm",
+                  "count": 26,
+                  "minPct": 98.56,
+                  "perimeterPct": 99.73
+                },
+                {
+                  "name": "RightThumbBase",
+                  "count": 4,
+                  "minPct": 99.21,
+                  "perimeterPct": 99.19
+                }
+              ]
+            }
+          ],
+          "loadBearing": [
+            null
+          ],
+          "pickupGapMm": [
+            0
+          ],
+          "maxWidthChangePct": 3.05
+        },
+        {
+          "name": "ladle use retains the grip",
+          "status": "passed",
+          "hands": [
+            {
+              "hand": "right",
+              "contacts": {
+                "Thumb3": 0.07,
+                "Index3": -0.12,
+                "Middle3": -0.07
+              },
+              "errorMm": 0.12,
+              "overlapMm": 0.12,
+              "bodyOverlapMm": 0
+            }
+          ]
+        },
+        {
+          "name": "Ladle enters the saucepan and stirs all four quadrants clear of the wall",
+          "status": "passed",
+          "samples": 18,
+          "quadrants": 4,
+          "wallClearanceMm": 43,
+          "depthMm": [
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48,
+            48
+          ]
+        },
+        {
+          "name": "Ladle stays in hand when the saucepan is out of reach",
+          "status": "passed"
+        },
+        {
+          "name": "ladle releases to a finite physical support",
+          "status": "passed",
+          "heightM": 0.137,
+          "speedMps": 0.033,
+          "supported": true,
+          "asleep": false
+        },
+        {
+          "name": "Restart restores all loose items and releases both hands",
+          "status": "passed",
+          "restoredObjects": 7,
+          "maxDriftMm": 0.6
+        }
+      ],
+      "elapsedMs": 93327,
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "WebKit WebGL",
+      "visible": true
+    },
+    "posture": {
+      "suite": "apartment-posture-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.306,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Walk transfers weight over the supporting foot and brakes",
+          "status": "passed",
+          "midstanceRiseCm": 1.92,
+          "shiftTowardSupportCm": 2.22,
+          "midstanceSamples": 18,
+          "contactSamples": 18
+        },
+        {
+          "name": "Indoor walk has a measured two-step cadence",
+          "status": "passed",
+          "stepsPerMinute": 128.78,
+          "samples": 70
+        },
+        {
+          "name": "Carry through a doorway with the right hand",
+          "status": "passed",
+          "peakPalmToCupCenterCm": 5.78
+        },
+        {
+          "name": "A cancelled floor reach recovers continuously",
+          "status": "passed",
+          "peakUpwardPelvisMps": 1.41,
+          "cupStillOnFloor": true
+        },
+        {
+          "name": "Floor pickup lowers the hips, braces the free hand and reaches the cup",
+          "status": "passed",
+          "pelvisDropCm": 65.08,
+          "palmToCupCenterCm": 5.78,
+          "socketToCupAtContactMm": 0,
+          "closure": 1,
+          "freePalmToThighAxisCm": 5.19
+        },
+        {
+          "name": "sofa takes local weight, supports the torso and rebounds",
+          "status": "passed",
+          "torsoPitchDeg": -20.49,
+          "topDentMm": 57.93,
+          "backDentMm": 23.15,
+          "afterRiseMm": 0.06,
+          "otherSeatMm": 0
+        },
+        {
+          "name": "Align and keep both feet planted on the sofa transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0,
+          "forwardHingeDeg": 29.43,
+          "seatedHipHeightCm": 65.6
+        },
+        {
+          "name": "Lean forward before lifting off the sofa",
+          "status": "passed",
+          "preLiftLeanDeg": 38.68,
+          "supportedFrames": 2,
+          "leadSeconds": 0.3,
+          "hipDriftMm": 4.68
+        },
+        {
+          "name": "Reverse a partial sit and retain the held cup",
+          "status": "passed",
+          "reversedAt": 0.23,
+          "riseCm": 3.25
+        },
+        {
+          "name": "bed takes local weight, supports the torso and rebounds",
+          "status": "passed",
+          "torsoPitchDeg": -2.39,
+          "topDentMm": 38.92,
+          "backDentMm": 0,
+          "afterRiseMm": 0.03,
+          "otherSeatMm": 0
+        },
+        {
+          "name": "Align and keep both feet planted on the bed transfer",
+          "status": "passed",
+          "turnRemainingAtDescentDeg": 0,
+          "peakFootExcursionCm": 0.41,
+          "forwardHingeDeg": 29.97,
+          "seatedHipHeightCm": 74.33
+        },
+        {
+          "name": "Lean forward before lifting off the bed",
+          "status": "passed",
+          "preLiftLeanDeg": 27.91,
+          "supportedFrames": 10,
+          "leadSeconds": 0.25,
+          "hipDriftMm": 0.01
+        },
+        {
+          "name": "First-person eye height follows the body on standing",
+          "status": "passed",
+          "eyeRiseCm": 19.74,
+          "neckRiseCm": 19.94,
+          "hipRiseCm": 20.09,
+          "cameraToFittedEyeHeightMm": 0
+        },
+        {
+          "name": "Eyelids close and reopen after a camera and posture change",
+          "status": "passed",
+          "peakClosure": 1,
+          "reopenSeconds": 0.15
+        }
+      ],
+      "elapsedMs": 42680,
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "WebKit WebGL",
+      "visible": true
+    },
+    "apartment": {
+      "suite": "apartment-tour-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.342,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Pick up the steel tumbler with E",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Thumb and four finger pads contact the tilted tumbler",
+          "status": "passed",
+          "padErrorMm": 0.5036474138431433,
+          "penetrationMm": 0.5036474138431433,
+          "oppositionDeg": 161.9033520870219
+        },
+        {
+          "name": "Drink with F and return the cup to carry",
+          "status": "passed",
+          "riseM": 0.56,
+          "returnErrorM": 0
+        },
+        {
+          "name": "Place the tumbler on the table and settle",
+          "status": "passed",
+          "releaseHeightM": 0.819,
+          "restingHeightM": 0.819
+        },
+        {
+          "name": "Pick up the tumbler again",
+          "status": "passed"
+        },
+        {
+          "name": "Sit, drink and stand at the sofa",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Operate bed-door in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Sit, drink and stand at the bed",
+          "status": "passed",
+          "room": "bedroom"
+        },
+        {
+          "name": "Cancel before touching the fan switch",
+          "status": "passed"
+        },
+        {
+          "name": "Left index operates fan while right hand carries tumbler",
+          "status": "passed",
+          "gapMm": 1.81,
+          "cupPadErrorMm": 0.5036742873094219
+        },
+        {
+          "name": "Operate bath-door in both directions",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Place the cup on the kitchen counter",
+          "status": "passed",
+          "cupCenterM": 0.959
+        },
+        {
+          "name": "Operate kitchen-tap in both directions",
+          "status": "passed",
+          "room": "kitchen",
+          "contacts": [
+            {
+              "on": true,
+              "gapMm": 0.31,
+              "strokeMs": 184
+            },
+            {
+              "on": false,
+              "gapMm": 0.4,
+              "strokeMs": 183
+            }
+          ]
+        },
+        {
+          "name": "Operate basin-tap in both directions",
+          "status": "passed",
+          "room": "bathroom",
+          "contacts": [
+            {
+              "on": true,
+              "gapMm": 0.27,
+              "strokeMs": 184
+            },
+            {
+              "on": false,
+              "gapMm": 0.25,
+              "strokeMs": 184
+            }
+          ]
+        },
+        {
+          "name": "Ascend the 8 cm shower threshold on independent feet",
+          "status": "passed",
+          "splitFrames": 16,
+          "peakBallVerticalSpeedMps": 2.421,
+          "maxPatchPenetrationMm": 0,
+          "estimatedBodyCenterChangeMm": 92
+        },
+        {
+          "name": "Operate shower in both directions",
+          "status": "passed",
+          "room": "bathroom",
+          "contacts": [
+            {
+              "on": true,
+              "gapMm": 0.26,
+              "strokeMs": 183
+            },
+            {
+              "on": false,
+              "gapMm": 0.32,
+              "strokeMs": 184
+            }
+          ]
+        },
+        {
+          "name": "Descend the 8 cm shower threshold on independent feet",
+          "status": "passed",
+          "splitFrames": 13,
+          "peakBallVerticalSpeedMps": 2.22,
+          "maxPatchPenetrationMm": 0,
+          "estimatedBodyCenterChangeMm": -80
+        },
+        {
+          "name": "Operate bed-fan in both directions",
+          "status": "passed",
+          "room": "bedroom",
+          "contacts": [
+            {
+              "on": true,
+              "gapMm": 1.3,
+              "strokeMs": 84
+            },
+            {
+              "on": false,
+              "gapMm": 1.47,
+              "strokeMs": 83
+            }
+          ]
+        },
+        {
+          "name": "Operate bedside-lamp in both directions",
+          "status": "passed",
+          "room": "bedroom",
+          "contacts": [
+            {
+              "on": false,
+              "gapMm": 1.23,
+              "strokeMs": 83
+            },
+            {
+              "on": true,
+              "gapMm": 1.21,
+              "strokeMs": 83
+            }
+          ]
+        },
+        {
+          "name": "Operate television in both directions",
+          "status": "passed",
+          "room": "living",
+          "contacts": [
+            {
+              "on": true,
+              "gapMm": 0.74,
+              "strokeMs": 100
+            },
+            {
+              "on": false,
+              "gapMm": 0.83,
+              "strokeMs": 83
+            }
+          ]
+        },
+        {
+          "name": "Operate living-fan in both directions",
+          "status": "passed",
+          "room": "living",
+          "contacts": [
+            {
+              "on": false,
+              "gapMm": 0.95,
+              "strokeMs": 101
+            },
+            {
+              "on": true,
+              "gapMm": 0.99,
+              "strokeMs": 83
+            }
+          ]
+        },
+        {
+          "name": "Return to the starting position",
+          "status": "passed",
+          "distanceM": 0.034
+        }
+      ],
+      "elapsedMs": 107605,
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "WebKit WebGL",
+      "visible": true
+    },
+    "tumbler": {
+      "suite": "apartment-tumbler-v1",
+      "status": "passed",
+      "checks": [
+        {
+          "name": "Apartment renders with Ari’s rig",
+          "status": "passed",
+          "bones": 52,
+          "lastRenderDrawCalls": 1
+        },
+        {
+          "name": "W moves Ari forward",
+          "status": "passed",
+          "displacementM": 0.259,
+          "room": "living"
+        },
+        {
+          "name": "Paused game ignores movement",
+          "status": "passed"
+        },
+        {
+          "name": "Escape resumes gameplay",
+          "status": "passed"
+        },
+        {
+          "name": "Pick up the steel tumbler with E",
+          "status": "passed",
+          "room": "living"
+        },
+        {
+          "name": "Thumb and four finger pads contact the tilted tumbler",
+          "status": "passed",
+          "padErrorMm": 0.5036800361114604,
+          "penetrationMm": 0.5036800361114604,
+          "oppositionDeg": 161.9034008296423
+        },
+        {
+          "name": "Drink with F and return the cup to carry",
+          "status": "passed",
+          "riseM": 0.56,
+          "returnErrorM": 0
+        },
+        {
+          "name": "Place the tumbler on the table and settle",
+          "status": "passed",
+          "releaseHeightM": 0.82,
+          "restingHeightM": 0.819
+        },
+        {
+          "name": "Pick up the tumbler again",
+          "status": "passed"
+        }
+      ],
+      "elapsedMs": 15207,
+      "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "WebKit WebGL",
+      "visible": true
+    }
+  }
+}

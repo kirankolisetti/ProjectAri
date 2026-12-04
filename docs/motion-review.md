@@ -40,4 +40,4 @@ The live four-room tour passed all 21 checks, including drinking while seated, u
 
 ## Repeat the test
 
-Build the project with its licensed character file and serve the generated `dist` directory. Open `qa.html?scenario=posture` for the 12 checks or append `&record=1` for downloadable walking, carrying, bending, sofa and bed clips. Open `motion-review.html` to watch the chaptered comparison. Run `node tests/run-all.mjs` for the complete local suite.
+Build the project with its licensed character file and serve the generated `dist` directory. Open `qa.html?scenario=posture` for the current 16 checks or append `&record=1` for downloadable walking, carrying, bending, sofa and bed clips. Open `motion-review.html` to watch the chaptered comparison. Run `node tests/run-all.mjs` for the complete local suite. [Current Ari reference and movement results](ari-likeness-motion.md)
