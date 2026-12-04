@@ -157,7 +157,8 @@ def build():
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
-    for name in ['motion-review.html', 'evidence/ari-photorealism.jpg', 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
+    for name in ['motion-review.html', 'evidence/ari-photorealism.jpg', 'evidence/ari-ear-relief.jpg',
+                 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
                  'evidence/sofa-transfer.webm', 'evidence/live-posture.json']:
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)

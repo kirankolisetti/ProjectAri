@@ -23,6 +23,13 @@ async function start() {
   ari.root.position.set(3.3, 0, 4.25);
   ari.root.rotation.y = Math.PI + .45;
   const skin = ari.root.getObjectByName('Skin');
+  const headIndex = skin.skeleton.bones.findIndex(bone => bone.name.endsWith('Head'));
+  const ears = {};
+  for (const [name, sign] of [['left-ear', 1], ['right-ear', -1]]) {
+    // Follow a fixed point in the head's bind space while Ari moves his neck.
+    const center = new T.Vector3(sign*.087, 1.734, .035).multiplyScalar(skin.userData.anatomy.scale);
+    ears[name] = {center: center.applyMatrix4(skin.skeleton.boneInverses[headIndex]), yaw: sign*90};
+  }
 
   // Use the original bind-pose vertices, UVs and material for the hand views.
   // Isolate the hand and wrist so the orbit can pass behind the palm.
@@ -62,14 +69,18 @@ async function start() {
   let last = 0;
   const target = new T.Vector3(), direction = new T.Vector3();
   controls.part.onchange = () => {
-    controls.orbit.value = controls.part.value==='neck' ? 145 : 0;
+    controls.orbit.value = ears[controls.part.value]?.yaw ?? (controls.part.value==='neck' ? 145 : 0);
     controls.gaze.disabled = controls.blink.disabled = Boolean(hands[controls.part.value]);
   };
+  const initial = new URLSearchParams(location.search).get('view');
+  if (Array.from(controls.part.options).some(option => option.value === initial)) controls.part.value = initial;
+  controls.part.onchange();
   controls.blink.onclick = () => { ari.state.blinkTime = 0; };
   function frame(time) {
     const dt = last ? Math.min(.05, (time-last)/1000) : 1/60;
     last = time;
     const part = controls.part.value, hand = hands[part], angle = T.MathUtils.degToRad(Number(controls.orbit.value));
+    const ear = ears[part];
     ari.root.visible = !hand;
     for (const partHand of Object.values(hands)) partHand.mesh.visible = partHand === hand;
     camera.aspect = display.resize();
@@ -82,12 +93,17 @@ async function start() {
     } else {
       ari.update(dt, gaze[controls.gaze.value]);
       ari.root.updateMatrixWorld(true);
-      ari.getEyePosition(target);
-      target.y -= part==='neck' ? .115 : .034;
+      if (ear) {
+        target.copy(ear.center).applyMatrix4(skin.skeleton.bones[headIndex].matrixWorld);
+      } else {
+        ari.getEyePosition(target);
+        target.y -= part==='neck' ? .115 : .034;
+      }
       direction.set(Math.sin(angle), .005, Math.cos(angle)).applyQuaternion(ari.root.quaternion);
       camera.up.set(0, 1, 0);
       camera.near = .035; camera.far = 30;
-      camera.position.copy(target).addScaledVector(direction, part==='neck' ? .76 : .80);
+      const distance = ear ? .235 : part==='neck' ? .76 : .80;
+      camera.position.copy(target).addScaledVector(direction, distance);
     }
     camera.lookAt(target);
     camera.updateProjectionMatrix();
@@ -100,7 +116,10 @@ async function start() {
       // Light the visible hand relative to its inspection plane. Face lighting
       // stays anchored to the character while the viewer orbits around it.
       if (hand) direction.copy(hand.normal).applyAxisAngle(hand.up, yaw+angle).addScaledVector(hand.up, .42);
-      else direction.set(Math.sin(yaw), .42, Math.cos(yaw)).applyQuaternion(ari.root.quaternion);
+      else {
+        const lightYaw = yaw + T.MathUtils.degToRad(ear?.yaw ?? 0);
+        direction.set(Math.sin(lightYaw), .42, Math.cos(lightYaw)).applyQuaternion(ari.root.quaternion);
+      }
       key.position.copy(target).addScaledVector(direction, 4);
       key.target.position.copy(target);
     }

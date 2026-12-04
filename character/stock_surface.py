@@ -26,6 +26,7 @@ def tessellate(g, primitive):
     """One curved subdivision. Keep vendor vertices and weights at their knots."""
     src = {k: np.array(g.values(i)) for k, i in primitive['attributes'].items()
            if k in ('POSITION','NORMAL','JOINTS_0','WEIGHTS_0')}
+    src['STOCK_UV'] = np.array(g.values(primitive['attributes']['TEXCOORD_0']))
     tri = np.array(g.values(primitive['indices']), dtype=int).reshape(-1, 3)
     return subdivide(src,tri)
 
@@ -63,6 +64,9 @@ def subdivide(src, tri):
     for i,j,k in tri:
         a,b,c = mid(i,j),mid(j,k),mid(k,i)
         faces.extend(((i,a,c),(a,j,b),(c,b,k),(a,b,c)))
+    if 'STOCK_UV' in src:
+        uv = src['STOCK_UV']
+        src['STOCK_UV'] = np.concatenate((uv,uv[np.array(list(edges))].mean(axis=1)))
     for name, extra in [('POSITION',new_p),('NORMAL',new_n),('JOINTS_0',new_j),('WEIGHTS_0',new_w)]:
         src[name] = np.concatenate((src[name],extra))
     return src, np.asarray(faces)
@@ -103,11 +107,12 @@ def portrait_chart(attrs, faces):
     return attrs, faces
 
 
-def chart_points(attrs, faces, width, height):
-    """Rasterize the bind position of each painted texel, including the UV wrap."""
+def chart_points(attrs, faces, width, height, values=None):
+    """Rasterize bind-space attributes for each painted texel, including the UV wrap."""
     p = attrs['POSITION']
+    data = p if values is None else values
     uv = attrs['TEXCOORD_0']*[width,height]-.5
-    xyz = np.zeros((height,width,3), dtype=np.float32)
+    xyz = np.zeros((height,width,data.shape[1]), dtype=np.float32)
     coverage = np.zeros((height,width), dtype=bool)
     for f in faces:
         if p[f,1].max() < BOTTOM:
@@ -129,7 +134,7 @@ def chart_points(attrs, faces, width, height):
         s = (ba[0]*y-ba[1]*x)/det
         inside = (s>=-1e-6)&(t>=-1e-6)&(s+t<=1.000001)
         iy,ix = yy[inside],xx[inside]%width
-        xyz[iy,ix] = p[f[0]]+t[inside,None]*(p[f[1]]-p[f[0]])+s[inside,None]*(p[f[2]]-p[f[0]])
+        xyz[iy,ix] = data[f[0]]+t[inside,None]*(data[f[1]]-data[f[0]])+s[inside,None]*(data[f[2]]-data[f[0]])
         coverage[iy,ix] = True
     return xyz, coverage
 
@@ -457,7 +462,7 @@ def skin_finish(out, canvas, xyz):
     return colour, gain, orm, normal_map
 
 
-def surface_material(out, atlas, attrs, faces, hair, body_photo=None, hand_frames=None):
+def surface_material(out, atlas, attrs, faces, hair, body_photo=None, hand_frames=None, finish_ears=None):
     w,h = (1536,896) if hair else (2048,1280)
     xyz, mask = chart_points(attrs,faces,w,h)
     # This sample is inside the lower neck of the supplied frontal portrait.
@@ -493,6 +498,8 @@ def surface_material(out, atlas, attrs, faces, hair, body_photo=None, hand_frame
         limbs, body_roughness=limb_charts(body_photo,tone,attrs,faces,hand_frames)
         combined.paste(limbs,(0,HEAD_ROWS))
         orm.paste(Image.merge('RGB',(Image.new('L',limbs.size,255),body_roughness,Image.new('L',limbs.size))),(0,HEAD_ROWS))
+        if finish_ears:
+            finish_ears(combined,orm)
         rough_map=embed_image(out,orm.resize((512,512),Image.Resampling.LANCZOS),'Skin roughness')
         image=combined
     label = 'Parted hair' if hair else 'Ari skin'
@@ -646,23 +653,7 @@ def refine_facial_planes(attrs, faces):
     p[:, 1] += .00145*corner
     p[:, 2] += .0010*corner
 
-    # Digitized separately on the unwarped 8.20 s and 2.68 s profiles. Moving
-    # only the bowl and inner ridge leaves the outer rim and lobe silhouette.
-    ref_y = np.interp(y, STOCK_Y, PORTRAIT_Y)
-    ear_displacement = np.zeros_like(x)
-    for view, sign, bowl, ridge, fold in (
-            ('left', 1, (605, 308), (624, 307), (616, 291)),
-            ('right', -1, (640, 317), (614, 312), (626, 294))):
-        center, px_per_metre, rows = VIEWS[view]
-        u = center - sign*(z-AXIS_Z)*px_per_metre
-        v = np.interp(ref_y, LEVELS, rows)
-        def oval(center_uv, radius_u, radius_v):
-            return np.exp(-((u-center_uv[0])/radius_u)**2 - ((v-center_uv[1])/radius_v)**2)
-        relief = .00165*oval(ridge, 7, 19) + .00095*oval(fold, 9, 6) - .00185*oval(bowl, 12, 14)
-        ear_displacement += sign * smooth(.070, .083, sign*x) * relief
-    p[:, 0] += ear_displacement
-
-    moved = (cheek + np.abs(philtrum) + wing + corner > .001) | (np.abs(ear_displacement) > 1e-6)
+    moved = cheek + np.abs(philtrum) + wing + corner > .001
     neighbors = np.unique(faces[moved[faces].any(axis=1)])
     attrs['NORMAL'][neighbors] = smooth_normals(p, faces, attrs['NORMAL'])[neighbors]
 

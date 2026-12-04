@@ -49,6 +49,8 @@ This produces a static `dist/` folder and a standalone `Aris-Apartment.html` one
 
 For a close-up, open [Ari’s appearance](./appearance.html) on the local server. Orbit from the face to either profile or the nape. Switch between apartment lighting and a moving neutral light, change the gaze and trigger a blink. The hand views show both sides of the exported skin in its bind pose. Choose **Enter apartment** to check the same character sitting, carrying the remote, stirring or drinking. [Matched views from the published build and this revision](docs/evidence/ari-photorealism.jpg)
 
+The [left ear](./appearance.html?view=left-ear) and [right ear](./appearance.html?view=right-ear) views follow the head. Move the light across each profile to see the rolled rim, the branching inner fold and the hollow in front of it. In the exported mesh, the centre of that hollow sits 5.60 mm below the adjacent folds on the left and 4.76 mm on the right. These measurements describe the model. The portrait views show the outer ear and its opening, with limited detail inside the canal. Run `node tests/ears.mjs` to measure the ears and check their attachment during a seated head turn. [Portraits, matched game profiles and untextured renders](docs/evidence/ari-ear-relief.jpg)
+
 The local acceptance suite uses Node 22.15 or later.
 
 ```sh

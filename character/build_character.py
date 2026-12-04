@@ -18,6 +18,7 @@ from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shap
                            fit_jaw, fit_neck_and_shoulders, portrait_chart, refine_facial_planes,
                            scalp_hair, surface_material, tessellate)
 from portrait_eyes import add_eyes
+from ear_surface import finish_ear_material, fit_ears
 from hand_surface import hand_landmarks
 
 COMP = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}
@@ -326,11 +327,14 @@ def main():
     height=68*.0254
     scale=height/np.ptp(p[:,1])
     out.j['scenes']=[dict(nodes=[53],name='Ari',extras=dict(sourceRigSha256=STOCK_SHA,joints=52))]
-    skin,skin_faces=portrait_chart(attrs,faces)
+    portrait,portrait_faces=portrait_chart(attrs,faces)
+    del attrs['STOCK_UV']
     hand_frames = hand_landmarks(stock)
+    skin,skin_faces=apply_body_chart(portrait,portrait_faces,hand_frames)
+    skin,skin_faces,ear_patches=fit_ears(skin,skin_faces)
     with Image.open(assets/'ari-reference.jpg') as body_photo:
-        skin_mat=surface_material(out,atlas,skin,skin_faces,False,body_photo,hand_frames)
-    skin,skin_faces=apply_body_chart(skin,skin_faces,hand_frames)
+        skin_mat=surface_material(out,atlas,portrait,portrait_faces,False,body_photo,hand_frames,
+                                  lambda colour,orm: finish_ear_material(atlas,ear_patches,colour,orm))
     # Pick anchors on the final indexed skin that the game actually deforms.
     p=skin['POSITION']
     def marker(x,y,z):
