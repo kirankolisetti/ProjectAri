@@ -1,4 +1,4 @@
-"""Check the pupil, brown iris and sclera in the model's exported base colour."""
+"""Compare the exported open eyes with the registered frontal portrait."""
 import io
 import sys
 from pathlib import Path
@@ -6,42 +6,65 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from measure_anthropometry import GLB, PUPILS, from_portrait
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from measure_anthropometry import EYES, GLB, Surface
+from stock_surface import reference_colour
 
 
 def check(model):
-    g = GLB(model.read_bytes())
-    skin = next(mesh for mesh in g.j['meshes'] if mesh['name'] == 'Skin')
-    primitive = next(mesh for mesh in g.j['meshes'] if mesh['name'] == 'AriEyes')['primitives'][0]
-    material = g.j['materials'][primitive['material']]
-    assert not any(material.get('emissiveFactor', [0, 0, 0])), 'The eyes must respond to scene lighting'
-    pbr = material['pbrMetallicRoughness']
-    image = g.j['images'][g.j['textures'][pbr['baseColorTexture']['index']]['source']]
-    pixels = np.array(Image.open(io.BytesIO(g.view_data(image['bufferView']))).convert('RGB'))
+    glb = GLB(model.read_bytes())
+    skin = next(mesh for mesh in glb.j['meshes'] if mesh['name'] == 'Skin')
+    primitive = skin['primitives'][0]
+    material = glb.j['materials'][primitive['material']]
+    assert not any(material.get('emissiveFactor', [0, 0, 0]))
+    base = material['pbrMetallicRoughness']['baseColorTexture']['index']
+    image = glb.j['images'][glb.j['textures'][base]['source']]
+    texture = np.array(Image.open(io.BytesIO(glb.view_data(image['bufferView']))).convert('RGB'))
+    atlas = np.asarray(Image.open(ROOT / 'assets/ari-portrait-turn.jpg').convert('RGB'))
+    surface = Surface(model)
+    uv = np.array(glb.values(primitive['attributes']['TEXCOORD_0']))
+    height, width = texture.shape[:2]
+    luma = np.array([.2126, .7152, .0722])
 
-    # Sample triangle centres through the exported UVs. Look up the reference
-    # pupil in bind space, so the test remains independent of tile resolution.
-    triangles = np.array(g.values(primitive['indices'])).reshape(-1, 3)
-    attrs = primitive['attributes']
-    xy = np.array(g.values(attrs['POSITION']))[triangles, :2].mean(axis=1) / skin['extras']['anatomy']['scale']
-    uv = np.array(g.values(attrs['TEXCOORD_0']))[triangles].mean(axis=1)
-    height, width = pixels.shape[:2]
-    rgb = pixels[(uv[:, 1]*height).astype(int), (uv[:, 0]*width).astype(int)].astype(float)
-    for eye, reference in enumerate(PUPILS):
-        radius_mm = 1000 * np.linalg.norm(xy - from_portrait(*reference), axis=1)
-        # Ignore mixed pixels along the pupil boundary, corneal rim and eyelids.
-        interior = (uv[:, 1] > .20) & (uv[:, 1] < .79)
-        regions = [radius_mm < 1.8, (radius_mm > 3.6) & (radius_mm < 5.6),
-                   (radius_mm > 9.0) & (radius_mm < 12.0)]
-        samples = [rgb[interior & region] for region in regions]
-        assert all(len(sample) >= 5 for sample in samples), 'Missing registered eye samples'
-        pupil, iris, white = [np.median(sample, axis=0) for sample in samples]
-        p, i, w = np.array([pupil, iris, white]) @ [.2126, .7152, .0722]
-        print(f'Eye {eye+1} median sRGB luma (0–255): pupil {p:.1f}, iris {i:.1f}, sclera {w:.1f}')
-        assert i - p > 25 and w - i > 48, 'Eye pigment loses separation before lighting'
-        assert iris[0] > iris[1] > iris[2] and w < 205, 'Check brown iris and natural scleral colour'
+    for side, outline in enumerate(EYES):
+        # Both photographed lid margins must converge in depth as well as height.
+        for blink in (0, .5, 1):
+            gaps = [np.linalg.norm(surface.point(x, a, blink) - surface.point(x, b, blink))
+                    for x, a, b in outline[1:-1]]
+            if blink == 0:
+                open_gap = max(gaps)
+                assert open_gap > .008
+            elif blink == .5:
+                assert .4*open_gap < max(gaps) < .6*open_gap, 'Incomplete half blink'
+            else:
+                assert max(gaps) < .0005, 'Eye remains open at full blink'
+
+        columns, top, bottom = np.array(outline).T
+        x = np.linspace(columns[0]+3, columns[-1]-3, 23)
+        hi, lo = np.interp(x, columns, top), np.interp(x, columns, bottom)
+        positions, colours = [], []
+        for y in hi + np.linspace(.16, .84, 7)[:, None] * (lo-hi):
+            for px, py in zip(x, y):
+                triangle, weights = surface.marker(px, py)
+                positions.append(weights @ surface.positions[triangle] / surface.scale)
+                u, v = weights @ uv[triangle]
+                colours.append(texture[int(v*height), int(u*width)])
+        source = reference_colour(atlas, np.array(positions), False)
+        observed = np.array(colours) @ luma
+        target = source @ luma
+        # Skin has a gentle exposure correction. A single gain permits it
+        # while preserving the iris edge, sclera and small light reflections.
+        gain = (observed @ target) / (target @ target)
+        error = np.sqrt(np.mean((observed - gain*target)**2))
+        correlation = np.corrcoef(target, observed)[0, 1]
+        print(f'Eye {side+1} portrait correlation {correlation:.3f}, RMS {error:.2f} / 255, gain {gain:.2f}')
+        assert .85 < gain < 1.35 and correlation > .94 and error < 11, 'Painted eye lost its reference detail'
+
+    # An opaque overlay can hide a correctly baked eye in the actual scene.
+    assert not any(node.get('name') in ('AriEyes', 'AriLidRims') and 'mesh' in node
+                   for node in glb.j['nodes']), 'An extra surface covers the published eye'
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'character/ari.glb')
+    check(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'character/ari.glb')

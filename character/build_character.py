@@ -17,7 +17,6 @@ from PIL import Image
 from stock_surface import (add_wisps, apply_body_chart, embed_image, facial_shapes, fit_finger_weights,
                            fit_jaw, fit_neck_and_shoulders, portrait_chart, refine_facial_planes,
                            scalp_hair, surface_material, tessellate)
-from portrait_eyes import add_eyes
 from ear_surface import finish_ear_material, fit_ears
 from hand_surface import hand_landmarks
 
@@ -343,7 +342,6 @@ def main():
                  scalp=int(np.argmax(p[:,1])),eyes=[marker(-.0375,1.7556,.1251),marker(.0375,1.7556,.1251)],
                  lowerLip=marker(0,1.678,.151),neckRange=[float(v*scale) for v in (1.53,1.65)])
     add_surface(out,skin,skin_faces,'Skin',skin_mat,anatomy=anatomy)
-    add_eyes(out, skin, skin_faces, atlas)
     add_clothes(out,attrs,faces)
 
     a,f=scalp_hair(attrs,faces)

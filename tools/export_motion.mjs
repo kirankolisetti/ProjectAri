@@ -22,16 +22,20 @@ registerHooks({resolve(id,context,next) {
 }});
 const T=await import('three');
 const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
-const {createAri}=await import('../character/ari.js');
+const {createAri,legacyEyeSurfaces}=await import('../character/ari.js');
 const file=await readFile(source),jsonLength=file.readUInt32LE(12);
 const model=JSON.parse(file.toString('utf8',20,20+jsonLength));
-// Skin and its fitted eye surfaces are driven by the same named facial controls.
-// A single glTF sampler can target every surface, including on recorded clips.
-const faceNames=['Skin','AriEyes','AriLidRims'];
-const faceNodes=model.nodes.map((n,i)=>faceNames.includes(n.name)&&n.mesh!==undefined?i:-1).filter(i=>i>=0);
-const skinNode=model.nodes.find(n=>n.name==='Skin');
-const controls=model.meshes[skinNode.mesh].extras.targetNames;
-for(const index of faceNodes)assert.deepEqual(model.meshes[model.nodes[index].mesh].extras.targetNames,controls);
+// A private character built before the restoration may still contain both
+// overlay meshes. Keep its node and bone indices stable when removing them.
+for(const name of legacyEyeSurfaces){
+  const index=model.meshes.findIndex(mesh=>mesh.name===name);
+  if(index<0)continue;
+  model.meshes.splice(index,1);
+  for(const node of model.nodes){
+    if(node.mesh===index){delete node.mesh;delete node.skin;delete node.weights;}
+    else if(node.mesh>index)node.mesh--;
+  }
+}
 const parts=[file.subarray(28+jsonLength)];
 let bytes=parts[0].length, loaded;
 // Pose evaluation needs the mesh and morphs. Original image bytes stay in the GLB.
@@ -162,9 +166,7 @@ for(const clip of clips) {
     if(!stored)continue;
     const type={rotation:'VEC4',translation:'VEC3',weights:'SCALAR'}[path];
     const output=accessor(values,type,path==='weights'?1:rest.length);
-    for(const target of path==='weights'?faceNodes:[node]){
-      anim.channels.push({sampler:anim.samplers.length,target:{node:target,path}});
-    }
+    anim.channels.push({sampler:anim.samplers.length,target:{node,path}});
     anim.samplers.push({input,output,interpolation:'LINEAR'});
   }
   model.animations.push(anim);
@@ -183,7 +185,6 @@ for(const [index,clip] of replay.animations.entries()) {
   const mixer=new T.AnimationMixer(replay.scene),act=mixer.clipAction(clip);
   act.setLoop(T.LoopOnce,1);act.clampWhenFinished=true;act.play();
   const skin=replay.scene.getObjectByName('Skin');
-  const faces=faceNodes.map(node=>replay.scene.getObjectByName(model.nodes[node].name));
   const position=new T.Vector3(),rotation=new T.Quaternion();
   for(const sample of validation[index]) {
     mixer.setTime(sample.time);replay.scene.updateMatrixWorld(true);
@@ -193,9 +194,7 @@ for(const [index,clip] of replay.animations.entries()) {
       maxMm=Math.max(maxMm,mm);maxDegrees=Math.max(maxDegrees,deg);
       assert.ok(mm<.1 && deg<.05,clip.name+' '+bone.name+' at '+sample.time+' s: '+mm+' mm, '+deg+' degrees');
     }
-    for(const part of faces){
-      assert.ok(sample.weights.every((v,i)=>Math.abs(v-part.morphTargetInfluences[i])<.0001),clip.name+' '+part.name+' facial weights');
-    }
+    assert.ok(sample.weights.every((v,i)=>Math.abs(v-skin.morphTargetInfluences[i])<.0001),clip.name+' facial weights');
     checkedFrames++;
   }
   mixer.stopAllAction();mixer.uncacheRoot(replay.scene);
