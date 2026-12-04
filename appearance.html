@@ -23,6 +23,7 @@
     .orbit { flex: 1 1 9rem; max-width: 19rem }
     select,button { min-height: 2.2rem; font: inherit; border: 1px solid #a5b4a6; border-radius: .35rem; background: #fafaf6; color: #27362d; padding: .25rem .6rem }
     button { align-self: end; cursor: pointer }
+    [hidden] { display: none }
     input { min-height: 2.2rem; width: 100%; margin: 0; accent-color: #326844 }
     @media (max-width: 660px) { form { gap: .5rem .7rem } h1 { font-size: 1.15rem } label,button { flex: 1 1 28% } .orbit { max-width: none } }
   </style>
@@ -37,6 +38,8 @@
     <label>Light<select id="light"><option value="room">Apartment</option><option value="left">Left</option><option value="right">Right</option><option value="sweep">Moving light</option></select></label>
     <label>Gaze<select id="gaze"><option value="ahead">Ahead</option><option value="left">Left</option><option value="right">Right</option><option value="down">Down</option></select></label>
     <button id="blink" type="button">Blink</button>
+    <label hidden>Close fist<input id="closure" type="range" min="0" max="100" value="0"></label>
+    <label hidden>Turn forearm<input id="forearm" type="range" min="-70" max="70" value="0" aria-label="Forearm turn in degrees"></label>
   </form>
 </main>
 <script type="module" src="./appearance.mjs"></script>

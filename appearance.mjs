@@ -34,8 +34,7 @@ async function start() {
     ears[name] = {center: center.applyMatrix4(skin.skeleton.boneInverses[headIndex]), yaw: sign*90};
   }
 
-  // Use the original bind-pose vertices, UVs and material for the hand views.
-  // Isolate the hand and wrist so the orbit can pass behind the palm.
+  // Isolate the posed hand and wrist while sharing the game's live skeleton.
   ari.root.updateMatrixWorld(true);
   const jointInBind = name => {
     const i = skin.skeleton.bones.findIndex(b => b.name.endsWith(name));
@@ -49,7 +48,7 @@ async function start() {
     const across = jointInBind(side+'HandIndex1').sub(jointInBind(side+'HandPinky1'));
     across.addScaledVector(along, -across.dot(along)).normalize();
     const normal = along.clone().cross(across).multiplyScalar(side==='Left' ? 1 : -1);
-    const radius = wrist.distanceTo(tip) + .055, centre = wrist.lerp(tip, .60);
+    const radius = wrist.distanceTo(tip) + .055, centre = wrist.clone().lerp(tip, .60);
     const indices = [], positions = source.getAttribute('position');
     const inHand = Array.from({length: positions.count}, (_,i) =>
       vertex.fromBufferAttribute(positions, i).distanceToSquared(centre) < radius * radius);
@@ -58,22 +57,29 @@ async function start() {
       if (inHand[a] && inHand[b] && inHand[c]) indices.push(a,b,c);
     }
     const geometry = new T.BufferGeometry();
-    for (const attr of ['position', 'normal', 'uv']) geometry.setAttribute(attr, source.getAttribute(attr));
+    for (const attr of ['position','normal','uv','skinIndex','skinWeight']) geometry.setAttribute(attr, source.getAttribute(attr));
     geometry.setIndex(indices);
-    const mesh = new T.Mesh(geometry, skin.material);
-    mesh.position.copy(ari.root.position);
-    mesh.quaternion.copy(ari.root.quaternion);
+    const mesh = new T.SkinnedMesh(geometry, skin.material);
+    mesh.bind(skin.skeleton,skin.bindMatrix);
+    mesh.frustumCulled=false;
     scene.add(mesh);
-    hands[side] = {mesh, center: centre.applyMatrix4(ari.root.matrixWorld),
-      up: along.negate().applyQuaternion(mesh.quaternion), normal: normal.applyQuaternion(mesh.quaternion)};
+    const i=skin.skeleton.bones.findIndex(b=>b.name.endsWith(side+'Hand'));
+    const local=skin.skeleton.boneInverses[i];
+    hands[side] = {mesh,bone:skin.skeleton.bones[i],center:wrist.clone().addScaledVector(along,.098).applyMatrix4(local),
+      up:along.negate().transformDirection(local), normal:normal.transformDirection(local)};
   }
 
   field('status').textContent = '';
   let last = 0;
-  const target = new T.Vector3(), direction = new T.Vector3();
+  const target = new T.Vector3(), direction = new T.Vector3(), handUp = new T.Vector3(), handNormal = new T.Vector3();
+  const neutralView=new T.Quaternion(), undoTurn=new T.Quaternion();
+  const wristPoint=new T.Vector3(), elbowPoint=new T.Vector3();
+  const study={side:'Right',closure:0,turn:0}, studyPose={handStudy:study};
+  const closure=field('closure'),forearm=field('forearm');
   controls.part.onchange = () => {
     controls.orbit.value = ears[controls.part.value]?.yaw ?? (controls.part.value==='neck' ? 145 : 0);
     controls.gaze.disabled = controls.blink.disabled = Boolean(hands[controls.part.value]);
+    closure.parentElement.hidden=forearm.parentElement.hidden=!hands[controls.part.value];
   };
   const initial = new URLSearchParams(location.search).get('view');
   if (Array.from(controls.part.options).some(option => option.value === initial)) controls.part.value = initial;
@@ -88,9 +94,18 @@ async function start() {
     for (const partHand of Object.values(hands)) partHand.mesh.visible = partHand === hand;
     camera.aspect = display.resize();
     if (hand) {
-      target.copy(hand.center);
-      direction.copy(hand.normal).applyAxisAngle(hand.up, angle);
-      camera.up.copy(hand.up);
+      study.side=part;study.closure=Number(closure.value)/100;study.turn=T.MathUtils.degToRad(Number(forearm.value));
+      ari.update(dt,studyPose);
+      ari.root.updateMatrixWorld(true);
+      skin.matrixWorld.decompose(hand.mesh.position,hand.mesh.quaternion,hand.mesh.scale);
+      target.copy(hand.center).applyMatrix4(hand.bone.matrixWorld);
+      // Leave the camera in the neutral forearm frame so a palm turn is visible.
+      const axis=hand.bone.getWorldPosition(wristPoint).sub(hand.bone.parent.getWorldPosition(elbowPoint)).normalize();
+      hand.bone.getWorldQuaternion(neutralView).premultiply(undoTurn.setFromAxisAngle(axis,-study.turn));
+      handUp.copy(hand.up).applyQuaternion(neutralView);
+      handNormal.copy(hand.normal).applyQuaternion(neutralView);
+      direction.copy(handNormal).applyAxisAngle(handUp, angle);
+      camera.up.copy(handUp);
       camera.near = .035; camera.far = 30;
       camera.position.copy(target).addScaledVector(direction, .44);
     } else {
@@ -119,7 +134,7 @@ async function start() {
       const yaw = light==='sweep' ? Math.sin(time*.00085)*1.04 : (light==='left' ? -.96 : .96);
       // Light the visible hand relative to its inspection plane. Face lighting
       // stays anchored to the character while the viewer orbits around it.
-      if (hand) direction.copy(hand.normal).applyAxisAngle(hand.up, yaw+angle).addScaledVector(hand.up, .42);
+      if (hand) direction.copy(handNormal).applyAxisAngle(handUp, yaw+angle).addScaledVector(handUp, .42);
       else {
         const lightYaw = yaw + T.MathUtils.degToRad(ear?.yaw ?? 0);
         direction.set(Math.sin(lightYaw), .42, Math.cos(lightYaw)).applyQuaternion(ari.root.quaternion);

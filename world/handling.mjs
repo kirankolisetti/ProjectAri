@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {roomAt} from './apartment.mjs';
 import {createHousehold,stirringPot} from './household.mjs';
+import {sustainedSupport} from '../character/grip-measure.mjs';
 
 const smooth=T.MathUtils.smoothstep;
 const stationary={vx:0,vz:0};
@@ -196,7 +197,7 @@ export function createHandling(sim,scene,kit){
     }else if(gesture?.a.kind==='item'&&!gesture.applied){
       returnGrip=null;position.copy(o.mesh.position);rotation.copy(o.mesh.quaternion);
       const t=gesture.time;objectGrip.amount=smooth(t,.08,.52);
-      objectGrip.closure=smooth(t,.42,.73);
+      objectGrip.closure=smooth(t,...o.spec.pickupClose);
     }else if(returnGrip){
       releaseAge+=dt;position.copy(from);rotation.copy(fromQ);frameQ.copy(releasedFrame);
       objectGrip.amount=1-smooth(releaseAge,.09,.32);objectGrip.closure=1-smooth(releaseAge,0,.18);
@@ -209,11 +210,14 @@ export function createHandling(sim,scene,kit){
     if(!grip)return;
     const o=props.held||gesture?.a.item;
     if(!o)return;
-    if(!props.held && gesture?.a.kind==='item' && !gesture.applied && grip.closure>.998){
+    if(!props.held && gesture?.a.kind==='item' && !gesture.applied){
+      if(grip.closure<=.80){gesture.padContactSince=null;return;}
       const contacts=o.sockets.map((_,i)=>actor.getObjectSocket(grip,i,points[i],socketFrame));
-      if(props.take(o,contacts)){
+      const near=contacts.every((p,i)=>p.distanceToSquared(props.socket(o,i,middle))<.008**2);
+      const supported=sustainedSupport(gesture,near && actor.hasGripSupport(o.id,o.mesh.position,o.mesh.quaternion,o.sockets,grip.frame));
+      if(supported && grip.closure>.998 && props.take(o,contacts)){
         age=0;carryTuck=0;placementLift=0;from.copy(o.mesh.position);fromQ.copy(o.mesh.quaternion);
-        gesture.applied=true;gesture.latchTime=gesture.time;
+        gesture.applied=true;gesture.latchTime=gesture.time;o.supportBeforeLiftMs=(gesture.time-gesture.padContactSince)*1000;
       }
     }else if(props.held){
       actor.getObjectPose(grip,solved,solvedQ);props.follow(solved,solvedQ);

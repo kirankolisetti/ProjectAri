@@ -159,11 +159,11 @@ export async function runPostureTour({walk,interactWith,tap,key,until,delay,snap
   const latchIndex=bending.findIndex(p=>p.held);
   if(latchIndex<0)throw Error('Missing floor pickup frame');
   const contactFrame=bending[latchIndex];
-  const {palmCm:palmGap,socketMm,closure}=contactFrame.cupContact;
+  const {palmCm:palmGap,socketMm,closure,supportBeforeLiftMs}=contactFrame.cupContact;
   const braceGap=thighGap(contactFrame)*100, lowering=100*(ready.hips[1]-Math.min(...bending.map(p=>p.hips[1])));
   assess('Floor pickup lowers the hips, braces the free hand and reaches the cup',
-    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),socketToCupAtContactMm:round(socketMm),closure:round(closure),freePalmToThighAxisCm:round(braceGap)},
-    lowering>38 && Math.abs(palmGap-5.72)<1 && socketMm<10 && closure>.99 && braceGap<10);
+    {pelvisDropCm:round(lowering),palmToCupCenterCm:round(palmGap),socketToCupAtContactMm:round(socketMm),closure:round(closure),supportBeforeLiftMs,freePalmToThighAxisCm:round(braceGap)},
+    lowering>38 && Math.abs(palmGap-5.72)<1 && socketMm<10 && supportBeforeLiftMs>=30 && closure>.99 && braceGap<10);
 
   async function seat(id) {
     let cue, dent, untouched;

@@ -14,9 +14,9 @@ const ray = new T.Raycaster();
 // expressed in vendor metres before the common stature scale.
 const ears = [
   {name:'Left', sign:1, tileX:1352, bowl:[1.71462,.03925], tragus:[1.72207,.04683],
-    ridge:[1.71462,.03050], lobe:[1.69993,.04333], cheek:[1.69711,.05033]},
+    forkHeight:1.737793, forkZ:[.038085,.034003,.028755], ridge:[1.71462,.03050], lobe:[1.69993,.04333], cheek:[1.69711,.05033]},
   {name:'Right', sign:-1, tileX:1868, bowl:[1.71115,.03371], tragus:[1.71744,.03892],
-    ridge:[1.71115,.02225], lobe:[1.69549,.03735], cheek:[1.69226,.04933]}
+    forkHeight:1.733967, forkZ:[.020167,.025896,.030583], ridge:[1.71115,.02225], lobe:[1.69549,.03735], cheek:[1.69226,.04933]}
 ];
 
 function lateralMillimetres(sign, [y,z]) {
@@ -32,12 +32,15 @@ function lateralMillimetres(sign, [y,z]) {
 
 const measurements = ears.map(ear => {
   const at = landmark => lateralMillimetres(ear.sign, ear[landmark]);
-  return {name:ear.name, bowl:(at('tragus')+at('ridge'))/2-at('bowl'), lobe:at('lobe')-at('cheek')};
+  // Two ridges must flank the triangular fossa at the same portrait height.
+  const [first,floor,second]=ear.forkZ.map(z=>lateralMillimetres(ear.sign,[ear.forkHeight,z]));
+  return {name:ear.name, fork:Math.min(first,second)-floor, bowl:(at('tragus')+at('ridge'))/2-at('bowl'), lobe:at('lobe')-at('cheek')};
 });
-for (const {name,bowl,lobe} of measurements) {
-  console.log(name+' ear, bowl below adjacent folds '+bowl.toFixed(2)+' mm, lobule above cheek '+lobe.toFixed(2)+' mm.');
+for (const {name,bowl,lobe,fork} of measurements) {
+  console.log(name+' ear, bowl below adjacent folds '+bowl.toFixed(2)+' mm, lobule above cheek '+lobe.toFixed(2)+' mm, smaller branch above its groove '+fork.toFixed(2)+' mm.');
 }
-for (const {name,bowl,lobe} of measurements) {
+for (const {name,bowl,lobe,fork} of measurements) {
+  assert.ok(fork>1 && fork<8, name+' upper ear must have two distinct modeled ridges');
   assert.ok(bowl>3 && bowl<12, name+' ear lost the modeled hollow between the tragus and antihelix');
   assert.ok(lobe>3 && lobe<12, name+' lobule lost its rounded projection from the cheek');
 }

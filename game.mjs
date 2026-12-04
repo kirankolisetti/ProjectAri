@@ -4,7 +4,7 @@ import {createAri,measureTumblerGrip} from './character/ari.js'
 import {ApartmentSimulation} from './simulation.mjs'
 import {roomAt,spawn,tumblerSpawn,buildApartment} from './world/apartment.mjs'
 import {buildLiving} from './world/living.mjs'
-import {measureHouseholdGrip,wristRings,measureWristRings,handGeometry,fingerSections,measureFingerSections} from './character/grip-measure.mjs'
+import {measureHouseholdGrip,wristRings,measureWristRings,handGeometry,fingerSections,measureFingerSections,sustainedSupport} from './character/grip-measure.mjs'
 import {createHandling} from './world/handling.mjs'
 import {buildWetrooms} from './world/wetrooms.mjs'
 import {bakeIndirect} from './world/indirect.mjs'
@@ -436,9 +436,12 @@ function move(dt,pad){
     let applied=true
     if(a.kind==='cup'){
       ari.getObjectSocket(cupPick,0,cupCenter,cupRotation)
-      applied=cupPick.closure>.99&&sim.pickup(cupCenter,.010)
+      const near=cupCenter.distanceToSquared(cupPick.position)<.010**2
+      const supported=sustainedSupport(gesture,cupPick.closure>.8 && near &&
+        ari.hasGripSupport('tumbler',cupPick.position,sim.tumbler.quaternion,cupPick.sockets,cupPick.frame))
+      applied=supported&&cupPick.closure>.99&&sim.pickup(cupCenter,.010)
       if(applied){
-        lastCupContact={socketMm:1000*cupCenter.distanceTo(cupPick.position),palmCm:100*pHand.distanceTo(cupPick.position),closure:cupPick.closure};
+        lastCupContact={socketMm:1000*cupCenter.distanceTo(cupPick.position),palmCm:100*pHand.distanceTo(cupPick.position),closure:cupPick.closure,supportBeforeLiftMs:1000*(gesture.time-gesture.padContactSince)};
         ari.state.hold=1;cupLatchRotation.copy(cupPick.rotation)
         sim.followHand(cupCenter,cupLatchRotation)
       }
@@ -690,7 +693,7 @@ async function boot(){
       return {supported,asleep:body.sleepState===2,speed:body.velocity.length(),height:body.position.y,position:body.position.toArray()};
     },itemReach:()=>{
       const o=handling.props.held||gesture?.a.item;if(!o)return null;
-      return {id:o.id,time:gesture?.time,closure:handling.grip.closure,pickupGapsMm:o.pickupGapsMm,range:o.sockets.map((_,i)=>{
+      return {id:o.id,time:gesture?.time,closure:handling.grip.closure,pickupGapsMm:o.pickupGapsMm,supportBeforeLiftMs:o.supportBeforeLiftMs,range:o.sockets.map((_,i)=>{
         const hand=ari.getObjectSocket(handling.grip,i,new T.Vector3(),new T.Quaternion()),goal=handling.props.socket(o,i,new T.Vector3());
         return {p:hand.toArray(),goal:goal.toArray(),mm:1000*hand.distanceTo(goal),clear:sim.castSegment(hand,goal,0,{filter:'blocksProps'})};
       })};

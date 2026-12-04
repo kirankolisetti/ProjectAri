@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {createLapSupport} from './lap-support.mjs';
 import {createJointSampler} from './joint-review.mjs';
-import {handPoses} from './hand-poses.mjs';
+import {handPoses,fistDigits,leftFistKnuckleOffsets,fingerClosure} from './hand-poses.mjs';
+import {createPickupSupport} from './grip-measure.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -11,6 +12,12 @@ const up = new THREE.Vector3(0, 1, 0);
 const vector = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const quaternion = () => new THREE.Quaternion();
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
+
+// Orientations repeat every revolution. Retain the branch of the observed
+// twist separately from the limited roll actually applied to the forearm.
+export function continuousTwist(angle, previous) {
+  return previous === null ? angle : angle + tau * Math.round((previous-angle)/tau);
+}
 
 function cottonWeave() {
   const size = 96;
@@ -161,10 +168,13 @@ function createMotion(root, skin) {
     // Curl the stock finger phalanges toward the inside of each palm.
     if (vector().copy(curlAxis).cross(along).dot(vector(-s, -.08, 0)) < 0) curlAxis.negate();
     const fingers = ['Thumb','Index','Middle','Ring','Pinky'].flatMap((finger, f) => [1,2,3].map((n) => {
+      const first=named[side+'Hand'+finger+'1'],second=named[side+'Hand'+finger+'2'];
+      const line=rest.get(second).position.clone().sub(rest.get(first).position).normalize();
+      const axis=curlAxis.clone().projectOnPlane(line).normalize();
       const bone = named[side+'Hand'+finger+n];
       return { bone, local: rest.get(bone).local,
-        axis: curlAxis.clone().applyQuaternion(rest.get(bone).rotation.clone().invert()),
-        amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
+        axis: axis.applyQuaternion(rest.get(bone).rotation.clone().invert()),
+        amount: [.56,.78,.44][n-1] * [.42,.82,.96,1.04,1.12][f] };
     }));
     return { s, side, hand, middle, fingers, sole: soleProfile(named[side+'Foot'],named[side+'ToeBase'],s), toe: named[side+'ToeBase'],
       groundY:0, stanceAnchor:vector(), stanceYaw:0, lockedStance:false,
@@ -193,11 +203,19 @@ function createMotion(root, skin) {
       .multiply(rest.get(fore).rotation).multiply(parentQ.copy(foreWorld).invert());
     if(relative.w<0)relative.set(-relative.x,-relative.y,-relative.z,-relative.w);
     foreAxis.subVectors(limb.arm.final,limb.arm.bend).normalize().applyQuaternion(rootQ);
-    const angle=2*Math.atan2(relative.x*foreAxis.x+relative.y*foreAxis.y+relative.z*foreAxis.z,relative.w);
-    // Both signs express the same roll at 180 degrees. Keep the previous side
-    // immediately around that singularity, then return to the shortest twist.
-    const roll=Math.abs(angle)>Math.PI-.16 && Math.abs(limb.roll)>2.2 ? Math.sign(limb.roll)*Math.abs(angle):angle;
-    const desired=clamp(roll,-2.9,2.9)*amount*.94;
+    const axial=relative.x*foreAxis.x+relative.y*foreAxis.y+relative.z*foreAxis.z;
+    // A pure 180° swing has no defined twist. Hold the last observation until
+    // the twist can be measured again.
+    if(Math.hypot(axial,relative.w)>.0001)
+      limb.twistAngle=continuousTwist(2*Math.atan2(axial,relative.w),limb.twistAngle);
+    const observed=limb.twistAngle??0;
+    // This is a correction of the IK frame, not an anatomical joint angle.
+    // Limiting it at ±π leaves the wrist twisted when the IK frame crosses
+    // that seam. Bound the twist left at the wrist, which is periodic.
+    if(amount<limb.rollAmount && limb.rollAmount>.999)
+      limb.releaseRoll=continuousTwist(0,limb.roll);
+    limb.rollAmount=amount;
+    const desired=lerp(limb.releaseRoll,observed-.14*Math.sin(observed),amount);
     const rollStep=dt*(alignElbow?7:16);
     limb.roll+=clamp(desired-limb.roll,-rollStep,rollStep);
     // A large pronation also turns the upper arm about its shaft. Reconstruct
@@ -205,7 +223,7 @@ function createMotion(root, skin) {
     const upper=limb.arm.first;
     upperAxis.subVectors(limb.arm.bend,limb.arm.start).normalize().applyQuaternion(rootQ);
     upper.getWorldQuaternion(upperWorld);upper.parent.getWorldQuaternion(parentQ);
-    let upperRoll=.46*limb.roll*upperAxis.dot(foreAxis);
+    let upperRoll=.58*Math.sin(limb.roll)*upperAxis.dot(foreAxis);
     if(alignElbow){
       // Turn the upper arm until the mesh’s elbow crease faces the bend.
       // Pronation can then turn the forearm without rotating that crease.
@@ -237,18 +255,22 @@ function createMotion(root, skin) {
       .normalize().applyQuaternion(rest.get(limb.arm.first).rotation.clone().invert());
     limb.lapSupport=createLapSupport(root.getObjectByName('Cotton_Trousers'),skin,
       bindPoint(limb.leg.first),bindPoint(limb.leg.second),limb.s,sideAxis.clone().multiplyScalar(-limb.s));
-    limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;limb.roll=0;limb.lapLine=vector();limb.fits={};
-    for(const [id,fit] of Object.entries(handPoses)){
-      const center=vector(...fit.center);
-      if(index)center.x*=-1;
-      const pose=limb.fingers.map((f,j)=>{
-        const axis=vector(...fit.digits[Math.floor(j/3)][j%3]);
+    limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLine=vector();limb.fits={};
+    function fitRotations(digits,knuckleOffsets){
+      return limb.fingers.map((f,j)=>{
+        const axis=vector(...digits[Math.floor(j/3)][j%3]);
+        if(knuckleOffsets && j%3===0)axis.y+=knuckleOffsets[Math.floor(j/3)];
         if(index){axis.y*=-1;axis.z*=-1;}
         const angle=axis.length();
         axis.normalize().applyQuaternion(limb.gripToBind).applyQuaternion(rest.get(f.bone).rotation.clone().invert());
         return f.local.clone().multiply(quaternion().setFromAxisAngle(axis,angle));
       });
-      limb.fits[id]={center,pose};
+    }
+    limb.fist=fitRotations(fistDigits,index?leftFistKnuckleOffsets:null);
+    for(const [id,fit] of Object.entries(handPoses)){
+      const center=vector(...fit.center);
+      if(index)center.x*=-1;
+      limb.fits[id]={center,pose:fitRotations(fit.digits)};
     }
   }
   const bindToGrip=gripHand.bindToGrip,gripCenter=gripHand.fits.tumbler.center;
@@ -738,6 +760,11 @@ function createMotion(root, skin) {
         target.x+=sign*.36;target.z-=.12;
         elbowGuide.lerp(target,object.amount*.87);
       }
+      const study=options.handStudy?.side===limb.side ? options.handStudy : null;
+      if(study){
+        limb.wrist.set(sign*.23,1.055,.30);
+        elbowGuide.set(sign*.30,-.64,-.55);
+      }
       solve(limb.arm,limb.wrist,elbowGuide);
       const freeSwing=moving*forwardWalk*(1-sit)*(1-Math.max(handHold,handReach,occupied));
       if (freeSwing>0) {
@@ -776,9 +803,19 @@ function createMotion(root, skin) {
           limb.hand.quaternion.copy(limb.hand.parent.getWorldQuaternion(parentQ).invert()).multiply(fixedHand);
         }else limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,object.amount));
       }
-      if(grasp || handHold>.001 || lapWeight>.001)
+      const operatingFixture=options.fixture && i===reachIndex && handReach>.002;
+      if(study){
+        // Start in the forearm's bind-relative frame. Turn the palm about
+        // the elbow-to-wrist axis using the same roll solver as the props.
+        const parent=limb.hand.parent.getWorldQuaternion(parentQ);
+        foreAxis.subVectors(limb.arm.final,limb.arm.bend).normalize().applyQuaternion(rootQ);
+        handWorld.copy(parent).multiply(rest.get(limb.hand).local)
+          .premultiply(twist.setFromAxisAngle(foreAxis,study.turn));
+        limb.hand.quaternion.copy(parent.invert()).multiply(handWorld);
+        shareForearmRoll(limb,1,dt,true);
+      }else if(!operatingFixture && (grasp || handHold>.001 || lapWeight>.001))
         shareForearmRoll(limb,Math.max(grasp?object.amount:0,handHold,lapWeight),dt,Boolean(grasp && object.grasp==='ladle'));
-      else if(!options.fixture || i!==reachIndex)limb.roll=0;
+      else if(!operatingFixture){limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;}
       if(pickingLadle){
         // Before contact the free hand follows the turning forearm. Limit the
         // rotation relative to that forearm until the pads arrive at the shaft.
@@ -786,8 +823,9 @@ function createMotion(root, skin) {
         limb.hand.quaternion.copy(pickupHand.rotateTowards(jointTarget,6*dt));
       }
       for (const [jointIndex,f] of limb.fingers.entries()) {
+        const digit=Math.floor(jointIndex/3),joint=jointIndex%3;
         const relaxed = lerp(lerp(.37,-.06,lapWeight),.85,handHold)*(1-.44*handReach);
-        let flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
+        let flex = relaxed;
         if(options.fixture && i===reachIndex){
           const finger=Math.floor(jointIndex/3);
           const pressing=options.fixture==='press';
@@ -795,18 +833,20 @@ function createMotion(root, skin) {
           flex=lerp(flex,curl,handReach);
         }
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
+        if(study)f.bone.quaternion.copy(f.local);
+        const closure=study ? study.closure : !options.fixture && (options.grip||0)*handReach;
+        if(closure>0)f.bone.quaternion.slerp(limb.fist[jointIndex],fingerClosure('fist',digit,joint,closure));
         if(i===0 && handHold>0)f.bone.quaternion.slerp(limb.fits.tumbler.pose[jointIndex],handHold);
         if(grasp){
           // Open before contact. The tips close slightly after the knuckles.
           const open=object.amount*(1-object.closure);
           f.bone.quaternion.slerp(f.local,open);
-          const offset=(jointIndex%3)*.055;
-          f.bone.quaternion.slerp(grasp.pose[jointIndex],smoothstep(object.closure,offset,1));
+          f.bone.quaternion.slerp(grasp.pose[jointIndex],fingerClosure(object.grasp,digit,joint,object.closure));
           if(object.press && i===0 && jointIndex<3)
             f.bone.quaternion.slerp(limb.fits.remotePress.pose[jointIndex],object.press);
         }
       }
-      if(options.fixture && i===reachIndex && handReach>.002){
+      if(operatingFixture){
         // Correct the solved wrist by the actual distal pad's residual. Keep
         // the articulated fingers and the wrist's world orientation intact.
         if(options.handleTurn){
@@ -916,12 +956,12 @@ function createMotion(root, skin) {
     Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,turn:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
     approachingLadle=false;
-    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
+    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }
   reset();
-  return {root,update,reset,measureJoints,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,state};
+  return {root,update,reset,measureJoints,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,hasGripSupport:createPickupSupport(skin),state};
 }
 
 // Read the visible skin and prop only when requested by a QA client.

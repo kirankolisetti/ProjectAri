@@ -16,10 +16,22 @@ export function createJointSampler(root, skin, rest) {
     const arm=bone('Arm'),elbow=bone('ForeArm'),hand=bone('Hand');
     const bindBend=rest.get(hand).position.clone().sub(rest.get(elbow).position)
       .applyQuaternion(rest.get(arm).rotation.clone().invert());
-    return {arm,bindBend};
+    const inverseForearm=rest.get(elbow).rotation.clone().invert();
+    const foreAxis=rest.get(hand).position.clone().sub(rest.get(elbow).position).normalize();
+    const radial=rest.get(bone('HandIndex1')).position.clone().sub(rest.get(bone('HandPinky1')).position)
+      .projectOnPlane(foreAxis).normalize().applyQuaternion(inverseForearm);
+    const upperLocalAxis=foreAxis.clone().applyQuaternion(rest.get(arm).rotation.clone().invert());
+    foreAxis.applyQuaternion(inverseForearm);
+    const palm=radial.clone().cross(foreAxis).multiplyScalar(side==='Right'?1:-1);
+    return {arm,elbow,hand,bindBend,foreAxis,radial,palm,upperLocalAxis,
+      wristBindInverse:rest.get(hand).local.clone().invert(),elbowBindInverse:rest.get(elbow).local.clone().invert()};
   });
   const deg=THREE.MathUtils.radToDeg;
   const round=v=>Number(v.toFixed(3));
+  function axialDegrees(rotation,axis){
+    const angle=2*Math.atan2(rotation.x*axis.x+rotation.y*axis.y+rotation.z*axis.z,rotation.w);
+    return round(deg(Math.atan2(Math.sin(angle),Math.cos(angle))));
+  }
   return ()=>{
     root.updateWorldMatrix(true,true);
     inverse.copy(root.matrixWorld).invert();
@@ -49,6 +61,15 @@ export function createJointSampler(root, skin, rest) {
       const crease=frame.bindBend.clone().applyQuaternion(frame.arm.getWorldQuaternion(q))
         .transformDirection(inverse).projectOnPlane(axis);
       const elbowPlaneError=round(deg(crease.angleTo(posed)));
+      // Relative to bind, flexion is positive towards the palm, deviation
+      // towards the thumb. Axial turns use the elbow-to-wrist right-hand rule.
+      q.copy(frame.hand.quaternion).multiply(frame.wristBindInverse);
+      const swung=p.copy(frame.foreAxis).applyQuaternion(q);
+      const forward=swung.dot(frame.foreAxis),palmar=swung.dot(frame.palm);
+      const wristFlexion=round(deg(Math.atan2(palmar,forward)));
+      const wristDeviation=round(deg(Math.atan2(swung.dot(frame.radial),Math.hypot(forward,palmar))));
+      const wristTwist=axialDegrees(q,frame.foreAxis);
+      const forearmTwist=axialDegrees(q.copy(frame.elbow.quaternion).multiply(frame.elbowBindInverse),frame.upperLocalAxis);
       const thumbSideRiseMm=round(1000*(bone('HandIndex1')[1]-bone('HandPinky1')[1]));
       const [heel,ball,toe]=(i?[15281,14912,15680]:[13984,13618,14384]).map(index=>
         skin.getVertexPosition(index,p).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse).toArray());
@@ -56,7 +77,8 @@ export function createJointSampler(root, skin, rest) {
       const solePitch=deg(Math.atan2(ball[1]-heel[1],ball[2]-heel[2]));
       return {thighForward:round(thighForward),kneeFlex:round(thighForward-shinForward),
         ankleDorsi:round(solePitch-shinForward),elbowFlex:round(fold(shoulder,elbow,hand)),
-        elbowPlaneError,thumbSideRiseMm,upperArmTilt:round(upperArmTilt),elbowOutMm:round((i?1:-1)*(elbow[0]-shoulder[0])*1000),
+        elbowPlaneError,wristFlexion,wristDeviation,wristTwist,forearmTwist,
+        thumbSideRiseMm,upperArmTilt:round(upperArmTilt),elbowOutMm:round((i?1:-1)*(elbow[0]-shoulder[0])*1000),
         heelMm:round(heel[1]*1000),ballMm:round(ball[1]*1000),toeMm:round(toe[1]*1000)};
     });
     return {rotations,points,sides};

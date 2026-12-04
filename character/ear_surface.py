@@ -14,8 +14,8 @@ EARS = {
         rect=(560,227,676,373), tile_x=1352,
         helix=[(613,296),(604,288),(602,277),(604,265),(610,256),(620,253),(631,257),
                (639,268),(643,281),(641,295),(636,309),(628,324),(616,336),(609,339)],
-        antihelix=[(599,327),(609,324),(617,320),(624,309),(627,297),(625,286),(621,277)],
-        fork=[(626,295),(620,289),(615,284),(612,278)],
+        antihelix=[(601,326),(610,323),(618,318),(624,308),(627,297),(626,285),(623,273)],
+        fork=[(626,296),(621,290),(616,286),(610,282),(608,277)],
         scapha=[(630,266),(636,277),(637,289),(633,302),(626,316)],
         bowl=(608,310,12,10), fossa=(613,273,8,10), tragus=(595,301,4.8,8.2),
         antitragus=(603,326,5.3,3.7), notch=(595,321,4.8,3.8), lobe=(600,340,13,11),
@@ -24,8 +24,8 @@ EARS = {
         rect=(555,232,696,386), tile_x=1868,
         helix=[(628,298),(637,291),(636,280),(631,271),(622,264),(611,262),(600,267),
                (593,277),(589,290),(591,304),(599,320),(609,334),(625,345),(641,351)],
-        antihelix=[(649,339),(638,336),(628,330),(621,322),(616,312),(614,300),(616,285)],
-        fork=[(615,303),(621,296),(626,291),(633,289)],
+        antihelix=[(647,338),(637,334),(629,328),(622,321),(616,312),(614,300),(614,284)],
+        fork=[(615,305),(621,300),(626,295),(633,291),(636,286)],
         scapha=[(604,274),(598,284),(598,297),(604,311),(613,324)],
         bowl=(640,318,12,11), fossa=(624,281,8,10), tragus=(650,310,5.1,8.3),
         antitragus=(643,337,5.3,4), notch=(654,332,5.2,4.1), lobe=(647,354,15,12),
@@ -87,7 +87,7 @@ def triangulate(attrs, faces):
             side = (mid[:,0]*ear['sign']>.060)&(mid[:,1]>1.669)&(mid[:,1]<1.800)
             r = radius(profile(mid[side],name),ear)
             # Fine enough to resolve the tragus and the narrow trough beneath the rim.
-            split[side] |= (r<1.31)&(length[side]>.0026+.0045*smooth(.82,1.31,r))
+            split[side] |= (r<1.31)&(length[side]>.0017+.0054*smooth(.82,1.31,r))
         if not np.any(split):
             break
         added = np.flatnonzero(split)
@@ -133,6 +133,7 @@ def triangulate(attrs, faces):
 def fit_ears(attrs, faces):
     attrs,faces=triangulate(attrs,faces)
     p=attrs['POSITION']
+    bind_normals=smooth_normals(p,faces,attrs['NORMAL'])
     active=np.zeros(len(p),dtype=bool)
     for view,ear in EARS.items():
         sign=ear['sign']
@@ -149,16 +150,54 @@ def fit_ears(attrs, faces):
         if sign<0:
             p[ids,2]+=(.0035*smooth(-12,38,height)-.0035)*outward*blend
         uv=profile(p[ids],view)
-        blend=1-smooth(.94,1.32,radius(uv,ear))
-        relief=(.0024*ridge(uv,ear['helix'],6.3)+.0035*ridge(uv,ear['antihelix'],5.5)
-                +.0023*ridge(uv,ear['fork'],4.9)-.0018*ridge(uv,ear['scapha'],4.8)
-                -.0042*oval(uv,ear['bowl'])-.0026*oval(uv,ear['fossa'])
-                +.0039*oval(uv,ear['tragus'])+.0021*oval(uv,ear['antitragus'])
-                -.0019*oval(uv,ear['notch'])+.0060*oval(uv,ear['lobe'])
-                -.0013*ridge(uv,ear['under_lobe'],5.3))
-        # Displace the folded sheet together. Moving only its outer normals can
-        # collapse the two sides of the free rim at a strong bend.
-        p[ids,0]+=sign*relief*blend*smooth(.051,.065,p[ids,0]*sign)
+        blend=1-smooth(.81,1.12,radius(uv,ear))
+        # Measure the existing outer sheet at the same profile coordinate. The
+        # head, the back of the pinna and its visible face can overlap in profile.
+        x0,y0,x1,y1=ear['rect']
+        size=np.array([x1-x0+1,y1-y0+1])
+        chart=profile(p,view)-[x0,y0]
+        local=(sign*p[:,0]>.05)&np.all((chart>=0)&(chart<size),axis=1)
+        patch=faces[np.all(local[faces],axis=1)]
+        lateral=sign*p[:,0]
+        order=np.argsort(lateral[patch].mean(axis=1))
+        depth,_=chart_points({'POSITION':p,'TEXCOORD_0':(chart+.5)/size},
+                             patch[order],*size,lateral[:,None])
+        # At an overhang the first ray hit can jump from the scalp to the
+        # rim within a single texel. Filter that field before deforming a
+        # continuous mesh, including where the profile has no coverage.
+        kernel=np.exp(-.5*(np.arange(-8,9)/2.8)**2)
+        kernel/=kernel.sum()
+        image=np.dstack((depth[:,:,0],depth[:,:,0]>0))
+        for axis in (0,1):
+            image=np.apply_along_axis(lambda row: np.convolve(row,kernel,'same'),axis,image)
+        depth=(image[:,:,:1]/np.maximum(image[:,:,1:],.001))
+        surface=sample_image(depth,uv-[x0,y0])[:,0]
+        behind=np.maximum(0,surface-lateral[ids])
+        front=1-smooth(.001,.005,behind)
+        posterior=sign*(uv[:,0]-ear['centre'][0])
+        level=uv[:,1]-ear['centre'][1]
+        rim=ridge(uv,ear['helix'],5.6)
+        stem=ridge(uv,ear['antihelix'],4.4)
+        branch=ridge(uv,ear['fork'],3.9)
+        # The crura meet as a Y. Taking the envelope avoids a lump at their
+        # junction. The narrow trough between them opens towards the helix.
+        fork_hollow=[(620,279),(621,284),(624,291)] if sign>0 else [(625,283),(621,290),(618,297)]
+        folds=(.0055*rim+.0054*np.maximum(stem,.91*branch)
+               -.0025*ridge(uv,ear['scapha'],3.7)-.0023*ridge(uv,fork_hollow,3.1)
+               -.0052*oval(uv,ear['bowl'])+.0054*oval(uv,ear['tragus'])
+               +.0030*oval(uv,ear['antitragus'])-.0024*oval(uv,ear['notch']))
+        lobe=oval(uv,ear['lobe'])
+        bed=.0816+.00020*posterior-.000060*level
+        target=bed+folds+.0047*lobe
+        # Re-form the outward surface over the stock relief. Translate the
+        # folded sheet together, then round its free lip on opposite sides.
+        outer_face=smooth(-.45,.42,sign*bind_normals[ids,0])
+        fit=(blend*smooth(.064,.078,lateral[ids])*(.14+.86*outer_face)
+             *(1-smooth(.003,.011,behind))*(surface>.052))
+        p[ids,0]+=sign*fit*(.76*np.clip(target-surface,-.011,.011)
+                            +.0014*(2*front-1)*(rim+.57*lobe))
+        p[ids,1]-=fit*lobe*(.0011+.0008*(1-front))
+        p[ids,2]-=fit*rim*(1-front)*.0011
         active[ids]=True
     poly=faces[active[faces].any(axis=1)]
     # Relax narrow triangles on the lower rim across the original UV seams.
@@ -255,7 +294,7 @@ def finish_ear_material(atlas, patches, colour, orm):
         tone = .75*pad + .25*np.percentile(crop[inner<.86],75,axis=0)
         low = sample_image(broad,uv-[x0,y0])
         fine = np.clip(sample_image(crop,uv-[x0,y0])-low,-25,25)
-        tissue = tone+(.14+.60*visibility[:,None])*(low-tone)+(.20+.36*visibility[:,None])*fine
+        tissue = tone+(.14+.38*visibility[:,None])*(low-tone)+(.20+.36*visibility[:,None])*fine
         original = sample_image(head_colour,base*2048-.5)
         roughness = sample_image(head_orm,base*2048-.5)[:,1]
         r = radius(uv,ear)

@@ -5,6 +5,64 @@ function roundedBox(v,x,y,z,r){
   const a=Math.abs(v.x)-x+r,b=Math.abs(v.y)-y+r,c=Math.abs(v.z)-z+r;
   return Math.hypot(Math.max(a,0),Math.max(b,0),Math.max(c,0))+Math.min(Math.max(a,b,c),0)-r;
 }
+
+// At pickup, sample only skin attached to the pads used by this grip. Test in
+// the real object's frame while it is still on its support and under physics.
+export function createPickupSupport(skin) {
+  const digits=skin.skeleton.bones.map(b=>/^(Right|Left)Hand(Thumb|Index|Middle|Ring|Pinky)([23])$/.exec(b.name.replace(/^mixamorig:?/,'')));
+  const pads=[{},{}], attr=skin.geometry.attributes;
+  for(let i=0;i<attr.position.count;i++){
+    const digit=digits[attr.skinIndex.getX(i)];
+    if(digit)(pads[digit[1]==='Right'?0:1][digit[2]+digit[3]]??=[]).push(i);
+  }
+  const point=new T.Vector3(), local=new T.Vector3(), inv=new T.Quaternion(), frameInv=new T.Quaternion();
+  return function hasSupport(id,center,rotation,sockets,frame) {
+    if(sockets.length!==(id==='box'?2:1))return false;
+    inv.copy(rotation).invert();frameInv.copy(frame).invert();
+    const hook=id==='bucket'||id==='case'||id==='box',flat=id==='remote'||id==='book';
+    const supportFace=id==='remote'?.009:.0105;
+    const groups=hook?['Index2','Middle2','Ring2','Pinky2']:
+      flat?['Thumb3','Index3','Middle3','Ring3','Pinky3']:['Thumb3','Index3','Middle3'];
+    for(let side=0;side<sockets.length;side++){
+      let count=0,thumbAngle=0,opposed=false;
+      for(const digit of groups){
+        const thumb=digit==='Thumb3';
+        let nearest=Infinity,angle=0;
+        for(const i of pads[side][digit]){
+          skin.getVertexPosition(i,point).applyMatrix4(skin.matrixWorld).sub(center).applyQuaternion(inv);
+          if(hook && point.y>sockets[side].y-.003)continue;
+          if(flat && (thumb?point.y:-point.y)<supportFace-.003)continue;
+          local.copy(point).sub(sockets[side]).applyQuaternion(frameInv);
+          let gap;
+          if(flat){
+            gap=id==='remote'?roundedBox(point,.023,.009,.076,.003):roundedBox(point,.052,.0105,.084,.003);
+          }else{
+            const radius=id==='tumbler'?.031+.006*(local.y+.055)/.107:
+              id==='bottle'?.029:id==='ladle'?.007:id==='bucket'?.010:.012;
+            if(Math.abs(local.y)>(id==='tumbler'?.052:.072))continue;
+            gap=Math.hypot(local.x,local.z)-radius;
+          }
+          if(gap<nearest){nearest=gap;angle=Math.atan2(local.x,local.z);}
+        }
+        if(nearest<-.0045 || nearest>.0045){
+          if(thumb || (!hook && !flat))return false;
+          continue;
+        }
+        count++;
+        if(thumb)thumbAngle=angle;
+        else if(Math.cos(angle-thumbAngle)<0)opposed=true;
+      }
+      if(count<3 || (!hook && !flat && !opposed))return false;
+    }
+    return true;
+  };
+}
+
+export function sustainedSupport(gesture,touching) {
+  if(!touching){gesture.padContactSince=null;return false;}
+  gesture.padContactSince??=gesture.time;
+  return gesture.time-gesture.padContactSince>=.030;
+}
 // Read the posed skin in the visible object's frame. Run only for QA.
 export function measureHouseholdGrip(skin,item) {
   const pts=skin.geometry.attributes, bones=skin.skeleton.bones;
