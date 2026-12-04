@@ -870,10 +870,13 @@ function createMotion(root, skin) {
     state.eyeHeight=getEyePosition(temp).applyMatrix4(parentInverse).y;
   }
 
-  // The authoring pass records the eye and lip vertices on the purchased skin.
+  // The two skin landmarks ride the lids. Skin their rest positions to the
+  // moving head so closing the lids never moves the camera or gaze origin.
   function getEyePosition(result) {
-    skin.getVertexPosition(anatomy.eyes[0],result);
-    skin.getVertexPosition(anatomy.eyes[1],otherEye);
+    const [left,right] = anatomy.eyes;
+    const restPositions = skin.geometry.attributes.position;
+    skin.applyBoneTransform(left,result.fromBufferAttribute(restPositions,left));
+    skin.applyBoneTransform(right,otherEye.fromBufferAttribute(restPositions,right));
     return result.lerp(otherEye,.5).applyMatrix4(skin.matrixWorld);
   }
 

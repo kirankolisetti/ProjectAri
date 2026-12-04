@@ -190,8 +190,21 @@ assert.equal(snap().state, 'playing');
   console.log('PASS walking head stability during alternating keyboard corrections at '+doorHz+' Hz');
   tap('Escape');element('reset').click();ticks(3);
 }
-tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 67);
-tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 56);
+// A momentary eye inspection should follow the character in either camera
+// mode and restore that same mode on the very first released frame.
+for(const fov of [56,67]){
+  if(fov===67){tap('KeyC');ticks(1);}
+  press('KeyV',true);ticks(1);
+  const eyes=new T.Vector3().fromArray(window.apartmentQA.pose().eyes);
+  const inFront=drawnCamera.position.clone().sub(eyes);
+  const forward=new T.Vector3(0,0,1).applyQuaternion(drawnScene.getObjectByName('Ari Kale').quaternion);
+  assert.ok(inFront.length()<.50 && inFront.normalize().dot(forward)>.98);
+  assert.ok(Math.abs(drawnCamera.fov-24)<.001 && snap().ariVisible);
+  press('KeyV',false);ticks(1);
+  assert.equal(drawnCamera.fov,fov);
+  assert.equal(snap().ariVisible,fov===56);
+}
+tap('KeyC');ticks(1);
 tap('Escape'); assert.equal(snap().state, 'paused');
 const pausedPosition = player();
 press('KeyW', true); ticks(16); press('KeyW', false);
@@ -332,6 +345,8 @@ button(0,true); button(0,false); ticks(145);
 assert.equal(snap().actions['kitchen-tap'],false,'Second A press stops the tap');
 button(3,true); button(3,false); assert.equal(drawnCamera.fov,67);
 button(3,true); button(3,false); assert.equal(ui('toast'),'Third person');
+button(11,true); assert.ok(Math.abs(drawnCamera.fov-24)<.001);
+button(11,false); assert.equal(drawnCamera.fov,56);
 button(9,true); button(9,false); assert.equal(snap().state,'paused');
 const padPause = player();
 pad.axes[0]=.75; ticks(20); assert.deepEqual(player(),padPause);

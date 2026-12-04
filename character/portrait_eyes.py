@@ -9,7 +9,7 @@ from stock_surface import (EYE_MARGINS, PORTRAIT_Y, STOCK_Y, embed_image,
 PUPILS = ((760, 317), (932, 316))
 TARGETS = ('Blink', 'Focus', 'Warmth', 'LookLeft', 'LookRight', 'LookDown')
 COLS, ROWS = 37, 15
-TILE = 192
+TILE = 256
 # The photographed upper lid travels farther than the lower lid on a blink.
 LASH_FRACTION = .23
 
@@ -60,21 +60,40 @@ def portrait_colour(atlas, x, y):
     return rgb.reshape((*x.shape, 3))
 
 
-def eye_pigment(atlas, x, y, pupil):
-    # Preserve the photographed irregular limbus, warm sclera and tear ducts.
-    # Recover the dark iris under the portrait's window reflection, so moving
-    # lamps produce the only catchlights.
-    rgb = portrait_colour(atlas, x, y)
+def eye_pigment(atlas, x, y, pupil, u, v, slot):
+    # The source is lit. Keep small variations in the whites and the colour
+    # at the inner corner, but let the apartment light the eye just once.
+    photo = portrait_colour(atlas, x, y)
+    value = photo @ [.2126, .7152, .0722]
+    variation = np.clip(.36 * (value - 100), -24, 17)[..., None]
+    medial = u if slot == 0 else 1 - u
+    corner = smooth(.74, .98, medial)[..., None]
+    white = np.array([160, 151, 145]) + variation
+    duct = np.array([141, 100, 90]) + variation
+    sclera = white * (1 - corner) + duct * corner
+    # Keep the photographed pink tissue where the tear ducts meet the lids.
+    ends = np.maximum(smooth(.78, .97, medial), .65 * (1 - smooth(.02, .16, medial)))
+    margin = np.maximum(1 - smooth(.02, .18, v), smooth(.80, .99, v))
+    lining = np.maximum(.80 * ends, .40 * margin)[..., None]
+    tissue = np.clip(.80 * photo + [30, 22, 20], [62, 41, 34], [188, 162, 150])
+    sclera = sclera * (1 - lining) + tissue * lining
+
+    # Work in bind-space millimetres so a circular iris stays circular in the
+    # tapered lid UVs. Each iris has a dark rim, a brown stroma and a pupil.
     dx, dy = (x - pupil[0]) / .0072, (y - pupil[1]) / .0072
     r, angle = np.hypot(dx, dy), np.arctan2(dy, dx)
-    fibers = (np.sin(23 * angle + 4 * r) + .48 * np.sin(43 * angle - 8 * r) +
-              .31 * np.sin(71 * angle + 2 * r))
-    ring = smooth(.35, .53, r) * (1 - smooth(.78, 1., r))
-    iris = np.array([36, 22, 17]) + (ring * (1 + .29 * fibers))[..., None] * [22, 12, 5]
-    pupil_mix = smooth(.31, .43, r)[..., None]
-    iris = np.array([14, 10, 10]) * (1 - pupil_mix) + iris * pupil_mix
-    glare = smooth(17, 42, rgb[..., 2]) * (1-smooth(.78, 1., r)) * smooth(-.25, .04, dy)
-    return rgb + glare[..., None] * (iris - rgb)
+    phase = angle + slot * 1.37
+    r += .012 * np.sin(7 * phase) + .007 * np.sin(13 * phase)
+    fibers = (np.sin(27 * phase + 4 * r) + .55 * np.sin(47 * phase - 8 * r)
+              + .28 * np.sin(79 * phase + 6 * r))
+    band = smooth(.32, .52, r) * (1 - smooth(.72, .98, r))
+    stroma = np.array([75, 51, 35]) + (band * (1 + .44 * fibers))[..., None] * [19, 14, 8]
+    rim = smooth(.77, .98, r)[..., None]
+    iris = stroma * (1 - rim) + np.array([53, 42, 35]) * rim
+    opening = smooth(.33, .41, r)[..., None]
+    iris = np.array([19, 17, 16]) * (1 - opening) + iris * opening
+    edge = smooth(.95, 1.10, r)[..., None]
+    return iris * (1 - edge) + sclera * edge
 
 
 def lid_pigment(atlas, x, y, v, upper):
@@ -171,7 +190,7 @@ def build_eye(slot, skin, faces, atlas, head, eye_canvas, lid_canvas, lid_roughn
     tx = knots[0] + tu * np.ptp(knots)
     top, bottom = borders(margins, tx)
     ty = bottom + tv * (top - bottom)
-    eye_canvas[:, slot*TILE:(slot+1)*TILE] = eye_pigment(atlas, tx, ty, pupil)
+    eye_canvas[:, slot*TILE:(slot+1)*TILE] = eye_pigment(atlas, tx, ty, pupil, tu, tv, slot)
     lids = []
     for upper in (True, False):
         lane = 0 if upper else 1

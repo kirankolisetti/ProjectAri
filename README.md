@@ -31,6 +31,7 @@ After restoring the model, run `python3 tools/pack.py`, then open the generated 
 | Drink or use the held item | F or click the use prompt | X |
 | Cycle nearby interactions | Q | Right bumper |
 | Change camera | C | Y |
+| Inspect Ari’s eyes | Hold V | Press and hold the right stick (R3) |
 | Pause / resume | Escape | Menu |
 
 Touch devices have an on-screen movement stick, drag-to-look and contextual action buttons. Try picking up the steel tumbler at the dining table. Walk into the hall and take a sip. At the open end of the dining table or the clear section of kitchen counter, use **Put tumbler on…** to set it down upright. Elsewhere, **Release steel tumbler** drops it. Ari can also sit on the sofa or bed, switch on the television, operate the taps and shower, open and close both interior doors, and control the fans and bedside lamp. [Safehouse movement study](docs/jason-safehouse-interactions.md)
@@ -48,6 +49,8 @@ python3 tools/pack.py
 This produces a static `dist/` folder and a standalone `Aris-Apartment.html` one level above the source folder. To work on the original ES modules, serve the project directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/`.
 
 For a close-up, open [Ari’s appearance](./appearance.html) on the local server. Orbit from the face to either profile or the nape. Switch between apartment lighting and a moving neutral light, change the gaze and trigger a blink. The hand views show both sides of the exported skin in its bind pose. Choose **Enter apartment** to check the same character sitting, carrying the remote, stirring or drinking. [Matched views from the published build and this revision](docs/evidence/ari-photorealism.jpg)
+
+Hold **V** or press and hold the **right stick (R3)** in the apartment to see Ari’s eyes in the light where he is standing or sitting. Release to return to your camera. The [Eyes view](./appearance.html?view=eyes) also lets you move the light, change the gaze and trigger a blink. At 1152 × 768 each eye spans about 10 × 4 pixels in the walking view and 112 × 41 in close-up. Ari’s reference portrait supplies the lid and tear-duct colours. The brown iris, pupil and warmer whites have separate base colours and the corneal reflection comes from the scene lighting. Run `python3 tests/eye_pigment.py` with the character builder’s dependencies to check the exported texture. [Matched eye renders](docs/evidence/ari-eye-clarity.jpg)
 
 The [left ear](./appearance.html?view=left-ear) and [right ear](./appearance.html?view=right-ear) views follow the head. Move the light across each profile to see the rolled rim, the branching inner fold and the hollow in front of it. In the exported mesh, the centre of that hollow sits 5.60 mm below the adjacent folds on the left and 4.76 mm on the right. These measurements describe the model. The portrait views show the outer ear and its opening, with limited detail inside the canal. Run `node tests/ears.mjs` to measure the ears and check their attachment during a seated head turn. [Portraits, matched game profiles and untextured renders](docs/evidence/ari-ear-relief.jpg)
 

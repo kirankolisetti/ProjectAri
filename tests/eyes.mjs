@@ -2,13 +2,19 @@ import assert from 'node:assert/strict';
 import {T} from './local-game.mjs';
 
 const {createAri} = await import('../character/ari.js');
-const {root} = await createAri();
+const {root, getEyePosition} = await createAri();
 const skin = root.getObjectByName('Skin');
 const eyes = root.getObjectByName('AriEyes');
 const rims = root.getObjectByName('AriLidRims');
 assert.ok(eyes?.isSkinnedMesh && rims?.isSkinnedMesh, 'Missing fitted eye surfaces');
 assert.ok(eyes.material.map && eyes.material.roughness < skin.material.roughness);
 assert.ok(rims.material.roughnessMap, 'The lower tearline needs its wet finish');
+
+const aim = getEyePosition(new T.Vector3());
+const blinkIndex = skin.morphTargetDictionary.Blink;
+skin.morphTargetInfluences[blinkIndex] = 1;
+assert.ok(getEyePosition(new T.Vector3()).distanceTo(aim) < .00001, 'A blink moved the eye camera');
+skin.morphTargetInfluences[blinkIndex] = 0;
 
 function areaAtBlink(mesh, weight) {
   const {attributes, index, morphAttributes} = mesh.geometry;

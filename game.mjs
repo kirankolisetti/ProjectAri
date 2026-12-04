@@ -36,7 +36,7 @@ const cupLatchRotation=new T.Quaternion(),carryRotation=new T.Quaternion(),shoul
 const cameraAnchor=new T.Vector3(),cameraEnd=new T.Vector3(),cameraAim=new T.Vector3(),armAnchor=new T.Vector3()
 let cameraDistance=2.3, cameraOffset=0, cameraFresh=true
 const shoulderAngles=[.65,-.65,1.17,-1.17,1.75,-1.75,2.35,-2.35,Math.PI]
-const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ','KeyC','Escape'])
+const activeKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','KeyE','KeyF','KeyQ','KeyC','KeyV','Escape'])
 const ignoreFurniture=[]
 const damp=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt))
 const clamp=T.MathUtils.clamp
@@ -126,7 +126,7 @@ function padInput(dt){
   downButtons=buttons
   const axis=i=>{const a=pad.axes[i]||0;return Math.abs(a)>.18?Math.sign(a)*(Math.abs(a)-.18)/.82:0}
   if(state==='playing'){yaw-=axis(2)*dt*2.35;pitch=clamp(pitch+axis(3)*dt*1.6,-.7,.9)}
-  return {x:axis(0),z:axis(1),run:buttons[4]}
+  return {x:axis(0),z:axis(1),run:buttons[4],inspectEyes:buttons[11]}
 }
 function label(a){return typeof a.label==='function'?a.label(a.on):a.label}
 function targetOf(a){
@@ -509,7 +509,7 @@ function thirdPersonClearance(dt){
   allowed=cameraClearance(yaw+cameraOffset,flat)
   return allowed
 }
-function positionCamera(dt){
+function positionCamera(dt,inspectEyes=false){
   const pos=ari.root.position, sit=seatAmount
   camera.aspect=display.resize()
   const crouch=ari.state.crouch
@@ -537,6 +537,18 @@ function positionCamera(dt){
       camera.lookAt(cameraAim);camera.layers.enable(1);camera.fov=56
     }
   }
+  if(inspectEyes){
+    // Keep both eyes framed even when furniture shortens the available view.
+    ari.getEyePosition(cameraAim);cameraAim.y-=.004
+    const distance=.47/Math.min(1,camera.aspect/.65)
+    cameraEnd.set(0,0,distance).applyQuaternion(ari.root.quaternion).add(cameraAim)
+    const clear=sim.castSegment(cameraAim,cameraEnd,.055)
+    if(clear*distance>.22){
+      camera.position.lerpVectors(cameraAim,cameraEnd,clear)
+      camera.lookAt(cameraAim);camera.layers.enable(1)
+      camera.fov=T.MathUtils.radToDeg(2*Math.atan(Math.tan(T.MathUtils.degToRad(12))/clear))
+    }
+  }
   camera.updateProjectionMatrix();cameraFresh=false
 }
 let observeRenderedPose;
@@ -558,7 +570,7 @@ function frame(now){
     for(const fn of updates)fn(step,clock)
     move(step,pad)
   }
-  positionCamera(dt);floorReflection.before(renderer,camera,now);display.render(scene,camera)
+  positionCamera(dt,keys.has('KeyV')||pad.inspectEyes);floorReflection.before(renderer,camera,now);display.render(scene,camera)
   // Even after a foreground stall, show the loaded forward lean before the hips leave the seat.
   if(standingUp && prepareRise && seatAmount===1 && riseTime>=.14)riseLeanShown=true
   observeRenderedPose?.()

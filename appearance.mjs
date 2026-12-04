@@ -6,6 +6,9 @@ const field = id => document.getElementById(id);
 const controls = Object.fromEntries(['part','orbit','light','gaze','blink'].map(id => [id, field(id)]));
 const gaze = {ahead: {}, left: {lookYaw: .35}, right: {lookYaw: -.35}, down: {lookPitch: .29}};
 
+const portraits = {face: {drop: .034, distance: .80}, eyes: {drop: .004, distance: .35},
+  neck: {drop: .115, distance: .76}};
+
 async function start() {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(33, 1, .035, 30);
   const display = createRenderer(field('view'));
@@ -97,13 +100,14 @@ async function start() {
         target.copy(ear.center).applyMatrix4(skin.skeleton.bones[headIndex].matrixWorld);
       } else {
         ari.getEyePosition(target);
-        target.y -= part==='neck' ? .115 : .034;
+        target.y -= portraits[part].drop;
       }
       direction.set(Math.sin(angle), .005, Math.cos(angle)).applyQuaternion(ari.root.quaternion);
       camera.up.set(0, 1, 0);
       camera.near = .035; camera.far = 30;
-      const distance = ear ? .235 : part==='neck' ? .76 : .80;
-      camera.position.copy(target).addScaledVector(direction, distance);
+      const distance = ear ? .235 : portraits[part].distance;
+      const widthFactor = part==='eyes' ? Math.min(1, camera.aspect / .65) : 1;
+      camera.position.copy(target).addScaledVector(direction, distance / widthFactor);
     }
     camera.lookAt(target);
     camera.updateProjectionMatrix();
