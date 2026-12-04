@@ -108,9 +108,11 @@ function createMotion(root, skin) {
     aim(c.second, c.last, scratch.subVectors(c.final, c.bend));
   }
 
+  const flatSoleSlot=25, pitchStep=.01;
+  const toeExtensionLimit=.38, toeExtensionRatio=.95;
   // Sample each bare sole in the original bind pose. The contact height changes as
   // Ari rolls from heel to toes; the ankle pivot itself never sits on the tile.
-  function soleHeights(ankle, toe, sign) {
+  function soleProfile(ankle, toe, sign) {
     const foot = rest.get(ankle).position, ball = rest.get(toe).position;
     const {position: positions, skinIndex, skinWeight} = skin.geometry.attributes;
     const toeIndex = skin.skeleton.bones.indexOf(toe);
@@ -122,9 +124,9 @@ function createMotion(root, skin) {
         offsets.push([positions.getY(i)-foot.y, positions.getZ(i)-foot.z, weight]);
       }
     }
-    return Array.from({length:83}, (_,i) => {
-      const pitch = (i-25)*.01;
-      const toeAngle = -Math.min(.38,Math.max(0,pitch)*.95);
+    const heights=Array.from({length:160}, (_,i) => {
+      const pitch = (i-flatSoleSlot)*pitchStep;
+      const toeAngle = -Math.min(toeExtensionLimit,Math.max(0,pitch)*toeExtensionRatio);
       const by = ball.y-foot.y, bz = ball.z-foot.z;
       return -Math.min(...offsets.map(([y,z,w])=>{
         const dy=y-by, dz=z-bz;
@@ -133,6 +135,19 @@ function createMotion(root, skin) {
         return ry*Math.cos(pitch)-rz*Math.sin(pitch);
       }));
     });
+    // Once the toes reach their extension limit, the whole forefoot rolls as
+    // one surface. Its contact height is the instantaneous rolling radius.
+    const rolls=[];
+    for (let i=0; i<heights.length; i++) {
+      const pitch=(i-flatSoleSlot)*pitchStep;
+      if (pitch>toeExtensionLimit/toeExtensionRatio) {
+        rolls.push(rolls[i-1]+pitchStep*(heights[i-1]+heights[i])/2);
+      } else {
+        const pivotZ=pitch>0 ? .129 : -.033;
+        rolls.push(pivotZ*(1-Math.cos(pitch))+heights[flatSoleSlot]*Math.sin(pitch));
+      }
+    }
+    return {heights,rolls};
   }
 
   const limbs = ['Right', 'Left'].map((side, i) => {
@@ -151,7 +166,7 @@ function createMotion(root, skin) {
         axis: curlAxis.clone().applyQuaternion(rest.get(bone).rotation.clone().invert()),
         amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
     }));
-    return { s, side, hand, middle, fingers, sole: soleHeights(named[side+'Foot'],named[side+'ToeBase'],s), toe: named[side+'ToeBase'],
+    return { s, side, hand, middle, fingers, sole: soleProfile(named[side+'Foot'],named[side+'ToeBase'],s), toe: named[side+'ToeBase'],
       groundY:0, stanceAnchor:vector(), stanceYaw:0, lockedStance:false,
       indexPad:i?10322:7180, shoulder:named[side+'Shoulder'],
       plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(), brakePlant:vector(), braking:false,
@@ -340,7 +355,12 @@ function createMotion(root, skin) {
     const reverse=options.directionalSteps?Math.max(0,-direction.z):0;
     const sideStep=smoothstep(lateral,.22,.92);
     const jog=smoothstep(speed,1.65,2.50)*(1-sideStep)*(1-reverse);
-    const forwardStride=.18*jog+scale*(lerp(1.03,1.46,smoothstep(speed,.48,1.55))+.20*smoothstep(speed,1.55,2.65));
+    const forwardWalk=(1-jog)*(1-sideStep)*(1-reverse);
+    const briskWalk=forwardWalk*smoothstep(speed,.88,1.25);
+    const baseStride=lerp(1.03,1.46,smoothstep(speed,.48,1.55))+.20*smoothstep(speed,1.55,2.65);
+    // A comfortable forward walk covers more ground per step as speed rises.
+    const walkStride=1.51+.66*(Math.min(speed,1.65)-1.30);
+    const forwardStride=.18*jog+scale*lerp(baseStride,walkStride,briskWalk);
     const fullStride=lerp(lerp(forwardStride,.83,reverse),.56,sideStep);
     const stride=Math.min(fullStride,speed*1.25);
     const legWeight=stride/fullStride;
@@ -386,13 +406,15 @@ function createMotion(root, skin) {
     const turn = state.turn;
     const sway = -Math.sin(p-.09)*moving;
     const strideDrop=.012*smoothstep(speed,.7,1.38)*(1-smoothstep(speed,1.7,2.45));
-    const walkBase = scale*(.977-strideDrop-.038*smoothstep(speed,1.15,2.32)-.013*Math.cos(2*p-.12));
+    const walkBase = scale*(.977-strideDrop-.038*smoothstep(speed,1.15,2.32)-.013*Math.cos(2*p-.12))
+      -.001*briskWalk;
     // The stance knee reopens as the body passes the planted foot. Running
     // instead compresses after strike and reaches its apex near flight.
     const halfPhase=state.phase%0.5;
     // Ease vertical velocity to zero when support passes to the other foot.
     const stanceWave=Math.sin(2*Math.PI*halfPhase);
-    const stanceRise=.032*(.09+.91*stanceWave*stanceWave)**.425*smoothstep(speed,.84,1.25);
+    const rise=stanceWave*stanceWave;
+    const stanceRise=.032*lerp((.09+.91*rise)**.425,1-.80*(1-rise)**2,briskWalk)*smoothstep(speed,.84,1.25);
     const runHip=scale*(.975-.017*Math.cos(2*(p-.14*tau)));
     const walkingHip=lerp(walkBase+stanceRise,runHip,jog);
     const uprightHip = lerp(standingHip,walkingHip,moving) + breath*.0015;
@@ -466,29 +488,43 @@ function createMotion(root, skin) {
       sipWrist.x -= .028;
     }
 
+    const support=lerp(.60,.41,jog);
+    const rollDuration=.32; // Fraction of support spent rolling onto the toes.
+    const toeOffPitch=lerp(.98,1.15,smoothstep(speed,1.25,1.60));
+    const stepCenter=-(.030+.032*smoothstep(speed,1.18,1.57))*briskWalk;
     for (let i = 0; i<limbs.length; i++) {
       const limb = limbs[i], sign = limb.s;
       const phase = (state.phase+i*.5)%1;
-      const support = lerp(.60,.41,jog);
       let toeRelease=1;
       let offset, footLift = 0, pitch = 0;
       if (phase <= support) {
         const t = phase/support;
         offset = (.5-t)*support*stepSpan;
-        // Keep the walking heel low while the trailing knee opens. A runner
-        // rolls forward earlier within the shorter support interval.
         const heelRiseStart=lerp(.78,.70,jog);
-        pitch = -.21*(1-smoothstep(t,0,.25)) + .30*smoothstep(t,heelRiseStart,1)+.18*smoothstep(t,.82,1);
+        const heelRise=.30*smoothstep(t,heelRiseStart,1)+.18*smoothstep(t,.82,1);
+        // Roll the trailing ankle up and forward around the planted toes.
+        // Keep rolling through toe-off as the opposite leg accepts weight.
+        const walkRise=toeOffPitch*Math.max(0,(t-(1-rollDuration))/rollDuration)**2;
+        pitch = -.21*(1-smoothstep(t,0,.25)) + lerp(heelRise,walkRise,briskWalk);
       } else {
         const t = (phase-support)/(1-support);
         // Smooth acceleration through toe-off and a quiet heel-first landing.
         const progress=lerp(t,Math.pow(t,1.42),jog);
         const step = progress*progress*(3-2*progress);
         offset = (step-.5)*support*stepSpan;
+        // Match the planted foot's ground speed where swing begins and ends.
+        const departure=(phase-support)*(1-smoothstep(t,0,.19));
+        const arrival=(1-phase)*smoothstep(t,.81,1);
+        offset+=briskWalk*stepSpan*(arrival-departure);
         const arc=Math.sin(Math.PI*t);
-        const clearance=lerp(.081,.151,jog);
+        const clearance=lerp(.081,.151,jog)-.005*briskWalk;
         footLift = clearance*Math.pow(arc,lerp(1.3,.97,jog));
-        pitch = .48*(1-t)-.21*t+lerp(.27,.76,jog)*arc;
+        const swingPitch=.48*(1-t)-.21*t+lerp(.27,.76,jog)*arc;
+        // Carry the final stance angular velocity into swing, then level the sole.
+        const releaseRate=2*(1-support)/(rollDuration*support);
+        const toeRoll=toeOffPitch*(1+releaseRate*t*Math.exp(-12*t));
+        const walkPitch=toeRoll*(1-smoothstep(t,0,.72))-.21*smoothstep(t,.61,.96);
+        pitch=lerp(swingPitch,walkPitch,briskWalk);
         toeRelease=1-smoothstep(t,0,.37);
       }
       // A backstep first touches with the forefoot. A lateral placement
@@ -500,16 +536,15 @@ function createMotion(root, skin) {
       if(phase>support)toeRelease=lerp(toeRelease,1,reverse*smoothstep(backT,.66,.96));
       const sidestep = phase>support ? .008*Math.sin(Math.PI*(phase-support)/(1-support))**2*moving : 0;
       const angle = pitch*legWeight*(1-sit);
-      const slot = clamp(25+angle*100,0,limb.sole.length-1.001);
+      const slot = clamp(flatSoleSlot+angle/pitchStep,0,limb.sole.heights.length-1.001);
       const lo = Math.floor(slot);
-      const soleHeight = lerp(limb.sole[lo],limb.sole[lo+1],slot-lo)+.0009;
+      const soleHeight = lerp(limb.sole.heights[lo],limb.sole.heights[lo+1],slot-lo)+.0009;
       limb.ankle.set(sign*(halfWidth+sidestep), soleHeight + footLift*legWeight, lerp(i===0?.006:-.018,-.002,legWeight))
-        .addScaledVector(direction, offset);
+        .addScaledVector(direction, offset+stepCenter);
       let footYaw = yawDifference(root.rotation.y,limb.plantYaw);
       // Roll about the heel or ball on the tile. Rotating in place about the
       // ankle alone sweeps those skin landmarks along the floor.
-      const pivotZ=angle>0?.129:-.033, pivotY=-limb.sole[25];
-      limb.ankle.z+=pivotZ*(1-Math.cos(angle))-pivotY*Math.sin(angle);
+      const rollOffset=lerp(limb.sole.rolls[lo],limb.sole.rolls[lo+1],slot-lo);
       limb.ankle.applyAxisAngle(up,footYaw);
       const stancePhase=phase/support;
       const flatStance=speed>.06 && !plantForSeat && !seated && stancePhase>=.13 && stancePhase<.87;
@@ -522,6 +557,9 @@ function createMotion(root, skin) {
         footYaw+=yawDifference(limb.plantYaw,limb.stanceYaw)*weight;
       }
       limb.lockedStance=flatStance;
+      // Lock the foot placement first so the heel can still roll at contact.
+      limb.ankle.x+=Math.sin(footYaw)*rollOffset;
+      limb.ankle.z+=Math.cos(footYaw)*rollOffset;
       limb.ankle.y += limb.turnLift;
       if(seated || plantForSeat || limb.turnLift>.001 || Math.abs(turn)>.16 ||
           speed>previousSpeed+.001 || (speed>.04 && phase>support-.04)) limb.braking=false;
@@ -535,7 +573,7 @@ function createMotion(root, skin) {
           limb.ankle.x=target.x;limb.ankle.z=target.z;
         }else limb.braking=false;
       }
-      limb.sitAnkle.set(sign*.132*scale, limb.sole[25]+.001, (.321 + .018*i)*scale);
+      limb.sitAnkle.set(sign*.132*scale, limb.sole.heights[flatSoleSlot]+.001, (.321 + .018*i)*scale);
       if(feetAnchored)limb.ankle.copy(limb.seatPlant).applyMatrix4(parentInverse);
       else limb.ankle.lerp(limb.sitAnkle, sit);
       if(options.floorAt && !feetAnchored){
@@ -560,7 +598,7 @@ function createMotion(root, skin) {
       rotate(limb.leg.last, q.setFromEuler(euler.set(angle,footYaw,0,'YXZ')));
       // Extend about the fitted forefoot axis during heel rise, then release
       // through swing. The lookup above includes the corresponding skinned sole.
-      rotate(limb.toe,q.setFromEuler(euler.set(angle-Math.min(.38,.95*Math.max(0,angle))*toeRelease,footYaw,0,'YXZ')));
+      rotate(limb.toe,q.setFromEuler(euler.set(angle-Math.min(toeExtensionLimit,toeExtensionRatio*Math.max(0,angle))*toeRelease,footYaw,0,'YXZ')));
 
       const swing = -Math.cos(phase*tau-.12)*.173*moving;
       // Hang the free arm from its animated shoulder. Reserve a little elbow
@@ -574,13 +612,24 @@ function createMotion(root, skin) {
       const shoulder=limb.shoulder, chest=rest.get(shoulder.parent).rotation;
       q.setFromEuler(euler.set(0,-sign*clavicleAdvance,sign*clavicleLift,'YXZ'));
       shoulder.quaternion.copy(chest).invert().multiply(q).multiply(chest).multiply(rest.get(shoulder).local);
-      modelPosition(limb.arm.first, limb.wrist);
+      const socket=modelPosition(limb.arm.first,limb.arm.start);
+      limb.wrist.copy(socket);
       const length = (limb.arm.upper + limb.arm.lower) * .986;
       const outward = .070*scale, forward = .071*scale;
       limb.wrist.x += sign * outward;
       limb.wrist.z += forward;
       limb.wrist.y -= Math.sqrt(length*length - outward*outward - forward*forward);
       target.set(sign*.237, .873 + .12*Math.abs(swing)+.115*jog, .063+swing*(1+.27*jog)+.075*jog).multiplyScalar(scale);
+      if (moving>0 && forwardWalk>0) {
+        // Swing from the moving shoulder, retaining a small bend at full backswing.
+        const dx=sign*.055*scale-.32*(socket.x-rest.get(limb.arm.first).position.x);
+        const dz=.058*scale+swing;
+        const flex=THREE.MathUtils.degToRad(24-9*Math.cos(phase*tau+.06));
+        const {upper,lower}=limb.arm;
+        const spanSq=upper*upper+lower*lower+2*upper*lower*Math.cos(flex);
+        const drop=Math.sqrt(spanSq-dx*dx-dz*dz);
+        target.lerp(scratch.set(socket.x+dx,socket.y-drop,socket.z+dz),forwardWalk);
+      }
       limb.wrist.lerp(target,moving);
       // Follow each solved femur as the pelvis settles into either support.
       // Land on the outside half of the thigh so the forearm clears the shirt.
@@ -690,6 +739,11 @@ function createMotion(root, skin) {
         elbowGuide.lerp(target,object.amount*.87);
       }
       solve(limb.arm,limb.wrist,elbowGuide);
+      const freeSwing=moving*forwardWalk*(1-sit)*(1-Math.max(handHold,handReach,occupied));
+      if (freeSwing>0) {
+        scratch.subVectors(limb.arm.final,limb.arm.bend).normalize();
+        limb.wristDirection.lerp(scratch,.55*freeSwing).normalize();
+      }
       aim(limb.hand,limb.middle,limb.wristDirection);
       if(lapWeight>.001){
         // Put the palm face on the upper thigh. Opposite hands are mirrored.
