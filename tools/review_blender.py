@@ -13,13 +13,20 @@ bpy.ops.import_scene.gltf(filepath=str(model_file))
 scene = bpy.context.scene
 samples = json.loads(sample_file.read_text())
 arm, = [obj for obj in scene.objects if obj.type == 'ARMATURE']
-# A glTF node called Skin can import as an empty parent of the actual mesh.
-# The face is the skinned mesh carrying the six captured expressions.
+# Blender can suffix mesh objects when the glTF node becomes an empty parent.
+# Read the exported set so the review supports both generations of the rig.
+with model_file.open('rb') as source:
+    source.seek(12)
+    chunk_size = int.from_bytes(source.read(4), 'little')
+    assert source.read(4) == b'JSON'
+    model = json.loads(source.read(chunk_size))
+expected_faces = {m['name'] for m in model['meshes']
+                  if set(samples['morphs']).issubset(m.get('extras', {}).get('targetNames', []))}
 faces = [obj for obj in scene.objects if obj.type == 'MESH' and obj.find_armature() == arm
          and obj.data.shape_keys and set(samples['morphs']).issubset(obj.data.shape_keys.key_blocks.keys())]
-if len(faces) != 1:
-    raise RuntimeError(f'Expected one face mesh with the captured morphs, found {[obj.name for obj in faces]}')
-skin = faces[0]
+face_names = {obj.name.split('.')[0]: obj for obj in faces}
+assert 'Skin' in expected_faces and expected_faces == face_names.keys(), (expected_faces, list(face_names))
+skin = face_names['Skin']
 # Blender preserves the Mixamo namespace separator. Three's animation tracks
 # strip it when constructing the runtime bone names.
 def runtime_name(name):
@@ -69,10 +76,11 @@ for sample in samples['frames']:
         point = arm.matrix_world @ arm.pose.bones[blender_names[name]].head
         expected = Vector((joint[0], -joint[2], joint[1]))
         max_position_mm = max(max_position_mm, 1000*(point-expected).length)
-    for name, i in samples['morphs'].items():
-        max_morph = max(max_morph, abs(skin.data.shape_keys.key_blocks[name].value-sample['m'][i]))
+    for face in faces:
+        for name, i in samples['morphs'].items():
+            max_morph = max(max_morph, abs(face.data.shape_keys.key_blocks[name].value-sample['m'][i]))
 report={'blender':bpy.app.version_string,'bones':len(arm.pose.bones),'clips':clips,
-        'faceMesh':skin.name, 'morphs':list(samples['morphs']),
+        'faceMesh':skin.name, 'faceMeshes':[obj.name for obj in faces], 'morphs':list(samples['morphs']),
         'frames':len(samples['frames']),'maxHeroPositionMm':max_position_mm,'maxHeroMorphError':max_morph,
         'parents':{b.name:b.parent.name if b.parent else None for b in arm.pose.bones}}
 report_file.write_text(json.dumps(report,indent=2)+'\n')

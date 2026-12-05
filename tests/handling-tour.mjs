@@ -24,7 +24,7 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     }
     await delay(650);
     const hands=qa.itemContact(), widths=qa.fingerWidths().filter(f=>hands.some(h=>f.name.startsWith(h.hand==='right'?'Right':'Left')));
-    const pickupGaps=qa.itemReach().pickupGapsMm;
+    const {pickupGapsMm:pickupGaps,supportBeforeLiftMs}=qa.itemReach();
     const arms=qa.heldPose().arms;
     const width=Math.min(...arms.map(a=>a.sections[0].minPct));
     const loadBearing=hands.map(h=>h.supportMm?Object.values(h.supportMm).filter(n=>n!==null&&n<4).length:null);
@@ -32,8 +32,8 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     const cap=hands[0].capClearanceMm;
     const maxWidthChange=Math.max(...widths.map(f=>Math.max(1-f.min,f.max-1)*100));
     const worst=Math.max(...hands.map(h=>Math.max(h.errorMm,h.overlapMm,h.bodyOverlapMm)));
-    check(id+' has the intended skin contacts and preserves finger width',{hands,arms,loadBearing,pickupGapMm:pickupGaps.map(n=>+n.toFixed(2)),maxWidthChangePct:+maxWidthChange.toFixed(2)},
-      width>84 && arms.every(a=>a.angle<49) && thumb.every(n=>n>.1&&n<10) &&
+    check(id+' has the intended skin contacts and preserves finger width',{hands,arms,loadBearing,supportBeforeLiftMs,pickupGapMm:pickupGaps.map(n=>+n.toFixed(2)),maxWidthChangePct:+maxWidthChange.toFixed(2)},
+      supportBeforeLiftMs>=30 && width>84 && arms.every(a=>a.angle<49) && thumb.every(n=>n>.1&&n<10) &&
       loadBearing.every(n=>n===null||n>=(id==='book'?4:3)) && (id!=='bottle'||cap>8) && hands.length===(id==='box'?2:1)&&pickupGaps.length===hands.length&&Math.max(...pickupGaps)<8&&worst<3&&maxWidthChange<6&&widths.every(f=>f.count>0));
     if(id==='ladle'||id==='remote'){
       const {upperArmTilt,elbowFlex,elbowOutMm}=qa.joints().sides[0];
@@ -51,8 +51,8 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     if(!action?.startsWith('release-')&&!action?.startsWith('put-'))throw Error('No release available for '+id+' at '+JSON.stringify(snap().player));
     await interactWith(action);
     await until(()=>!snap().item&&ready(),4500,'Failed to release '+id);await delay(550);
-    // The pail can roll after a rim landing. Give it room to right itself or rest on its side.
-    if(id==='bucket')await walk(8.34,5.76);
+    // Back out along the clear approach. A rolling pail can occupy the tile beside the drop.
+    if(id==='bucket')await walk(7.64,5.55);
     let rest;
     try { rest=await until(()=>{
       const r=qa.itemSupport(id);return ((r.supported&&r.speed<.09)||r.asleep)&&r;

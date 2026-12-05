@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {createLapSupport} from './lap-support.mjs';
 import {createJointSampler} from './joint-review.mjs';
-import {handPoses} from './hand-poses.mjs';
+import {handPoses,fistDigits,leftFistKnuckleOffsets,fingerClosure} from './hand-poses.mjs';
+import {createPickupSupport} from './grip-measure.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -11,6 +12,12 @@ const up = new THREE.Vector3(0, 1, 0);
 const vector = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const quaternion = () => new THREE.Quaternion();
 const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
+
+// Orientations repeat every revolution. Retain the branch of the observed
+// twist separately from the limited roll actually applied to the forearm.
+export function continuousTwist(angle, previous) {
+  return previous === null ? angle : angle + tau * Math.round((previous-angle)/tau);
+}
 
 function cottonWeave() {
   const size = 96;
@@ -55,6 +62,7 @@ function createMotion(root, skin) {
     local: bone.quaternion.clone()
   }]));
   const measureJoints=createJointSampler(root,skin,rest);
+  const {hasGripSupport,cupClosure,resetCupClosure}=createPickupSupport(skin);
   const hips = named.Hips;
   const anatomy = skin.userData.anatomy;
   const scale = anatomy.scale;
@@ -161,13 +169,17 @@ function createMotion(root, skin) {
     // Curl the stock finger phalanges toward the inside of each palm.
     if (vector().copy(curlAxis).cross(along).dot(vector(-s, -.08, 0)) < 0) curlAxis.negate();
     const fingers = ['Thumb','Index','Middle','Ring','Pinky'].flatMap((finger, f) => [1,2,3].map((n) => {
+      const first=named[side+'Hand'+finger+'1'],second=named[side+'Hand'+finger+'2'];
+      const line=rest.get(second).position.clone().sub(rest.get(first).position).normalize();
+      const axis=curlAxis.clone().projectOnPlane(line).normalize();
       const bone = named[side+'Hand'+finger+n];
       return { bone, local: rest.get(bone).local,
-        axis: curlAxis.clone().applyQuaternion(rest.get(bone).rotation.clone().invert()),
-        amount: [.56,.78,.44][n-1] * (f === 0 ? .42 : 1) };
+        axis: axis.applyQuaternion(rest.get(bone).rotation.clone().invert()),
+        amount: [.56,.78,.44][n-1] * [.42,.82,.96,1.04,1.12][f] };
     }));
     return { s, side, hand, middle, fingers, sole: soleProfile(named[side+'Foot'],named[side+'ToeBase'],s), toe: named[side+'ToeBase'],
-      groundY:0, stanceAnchor:vector(), stanceYaw:0, lockedStance:false,
+      groundY:0, stanceAnchor:vector(), stanceYaw:0, lockedStance:false, turnPlant:false,
+      trackInset:0, takeoffInset:0,
       indexPad:i?10322:7180, shoulder:named[side+'Shoulder'],
       plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(), brakePlant:vector(), braking:false,
       palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
@@ -193,11 +205,19 @@ function createMotion(root, skin) {
       .multiply(rest.get(fore).rotation).multiply(parentQ.copy(foreWorld).invert());
     if(relative.w<0)relative.set(-relative.x,-relative.y,-relative.z,-relative.w);
     foreAxis.subVectors(limb.arm.final,limb.arm.bend).normalize().applyQuaternion(rootQ);
-    const angle=2*Math.atan2(relative.x*foreAxis.x+relative.y*foreAxis.y+relative.z*foreAxis.z,relative.w);
-    // Both signs express the same roll at 180 degrees. Keep the previous side
-    // immediately around that singularity, then return to the shortest twist.
-    const roll=Math.abs(angle)>Math.PI-.16 && Math.abs(limb.roll)>2.2 ? Math.sign(limb.roll)*Math.abs(angle):angle;
-    const desired=clamp(roll,-2.9,2.9)*amount*.94;
+    const axial=relative.x*foreAxis.x+relative.y*foreAxis.y+relative.z*foreAxis.z;
+    // A pure 180° swing has no defined twist. Hold the last observation until
+    // the twist can be measured again.
+    if(Math.hypot(axial,relative.w)>.0001)
+      limb.twistAngle=continuousTwist(2*Math.atan2(axial,relative.w),limb.twistAngle);
+    const observed=limb.twistAngle??0;
+    // This is a correction of the IK frame, not an anatomical joint angle.
+    // Limiting it at ±π leaves the wrist twisted when the IK frame crosses
+    // that seam. Bound the twist left at the wrist, which is periodic.
+    if(amount<limb.rollAmount && limb.rollAmount>.999)
+      limb.releaseRoll=continuousTwist(0,limb.roll);
+    limb.rollAmount=amount;
+    const desired=lerp(limb.releaseRoll,observed-.14*Math.sin(observed),amount);
     const rollStep=dt*(alignElbow?7:16);
     limb.roll+=clamp(desired-limb.roll,-rollStep,rollStep);
     // A large pronation also turns the upper arm about its shaft. Reconstruct
@@ -205,7 +225,7 @@ function createMotion(root, skin) {
     const upper=limb.arm.first;
     upperAxis.subVectors(limb.arm.bend,limb.arm.start).normalize().applyQuaternion(rootQ);
     upper.getWorldQuaternion(upperWorld);upper.parent.getWorldQuaternion(parentQ);
-    let upperRoll=.46*limb.roll*upperAxis.dot(foreAxis);
+    let upperRoll=.58*Math.sin(limb.roll)*upperAxis.dot(foreAxis);
     if(alignElbow){
       // Turn the upper arm until the mesh’s elbow crease faces the bend.
       // Pronation can then turn the forearm without rotating that crease.
@@ -237,18 +257,22 @@ function createMotion(root, skin) {
       .normalize().applyQuaternion(rest.get(limb.arm.first).rotation.clone().invert());
     limb.lapSupport=createLapSupport(root.getObjectByName('Cotton_Trousers'),skin,
       bindPoint(limb.leg.first),bindPoint(limb.leg.second),limb.s,sideAxis.clone().multiplyScalar(-limb.s));
-    limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;limb.roll=0;limb.lapLine=vector();limb.fits={};
-    for(const [id,fit] of Object.entries(handPoses)){
-      const center=vector(...fit.center);
-      if(index)center.x*=-1;
-      const pose=limb.fingers.map((f,j)=>{
-        const axis=vector(...fit.digits[Math.floor(j/3)][j%3]);
+    limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLine=vector();limb.fits={};
+    function fitRotations(digits,knuckleOffsets){
+      return limb.fingers.map((f,j)=>{
+        const axis=vector(...digits[Math.floor(j/3)][j%3]);
+        if(knuckleOffsets && j%3===0)axis.y+=knuckleOffsets[Math.floor(j/3)];
         if(index){axis.y*=-1;axis.z*=-1;}
         const angle=axis.length();
         axis.normalize().applyQuaternion(limb.gripToBind).applyQuaternion(rest.get(f.bone).rotation.clone().invert());
         return f.local.clone().multiply(quaternion().setFromAxisAngle(axis,angle));
       });
-      limb.fits[id]={center,pose};
+    }
+    limb.fist=fitRotations(fistDigits,index?leftFistKnuckleOffsets:null);
+    for(const [id,fit] of Object.entries(handPoses)){
+      const center=vector(...fit.center);
+      if(index)center.x*=-1;
+      limb.fits[id]={center,pose:fitRotations(fit.digits)};
     }
   }
   const bindToGrip=gripHand.bindToGrip,gripCenter=gripHand.fits.tumbler.center;
@@ -266,7 +290,7 @@ function createMotion(root, skin) {
   const lip = vector(), otherEye = vector(), rim = vector(), sipWrist = vector(), cupAxis = vector();
   const intendedCup = vector(), safeCup = vector();
   const sipFingers = vector(.65,.73,.19).normalize();
-  const sipApproach = .95; // Turn the glass toward the mouth from the side of the holding arm.
+  const sipApproach = 1.30; // Bring the rim in from the holding side, with the elbow beneath the glass.
   const sipElbowPole = vector(-.38,-1,.75), elbowGuide = vector();
   const kneeGuide = vector(), restElbow = vector(), lapCup = vector();
   let cupTilt = 0, cupOffset = 0;
@@ -287,7 +311,9 @@ function createMotion(root, skin) {
     if(feetAnchored){lastYaw=yaw;return;}
     if (!hasPosition || Math.abs(delta) > .65 || worldPos.distanceToSquared(previous) > .09) {
       pivotStep = null;
-      for (const foot of limbs) { foot.plantYaw = yaw; foot.turnLift = 0; }
+      for (const foot of limbs) {
+        foot.plantYaw=yaw;foot.turnLift=0;foot.lockedStance=false;foot.turnPlant=false;foot.braking=false;
+      }
     } else if (speed > .10 || seated > .01) {
       pivotStep = null;
       for (const foot of limbs) {
@@ -367,7 +393,9 @@ function createMotion(root, skin) {
     // At half a cycle the two ankles may differ by half a lateral stride.
     // Reserve a gap between them at the gather, with a wider opening step.
     const stepSpan=stride*lerp(1,state.walk,sideStep);
-    const halfWidth=Math.max(.112,.071+.25*lateral*stepSpan);
+    const restHalfWidth=.112;
+    const openHalfWidth=Math.max(restHalfWidth,.071+.25*lateral*stepSpan);
+    const forwardTrack=forwardWalk*smoothstep(direction.z,.86,.99);
     if(stride>0)state.phase=(state.phase+dt*speed/stride)%1;
     pivotFeet(dt,speed,seated);
     state.readyToSit=!pivotStep && limbs.every(limb=>limb.turnLift<.002 &&
@@ -425,17 +453,37 @@ function createMotion(root, skin) {
     // Relax only after the seat takes the pelvis. Bring the limbs back under
     // control as the trunk comes forward to stand.
     const settled = smoothstep(sit,.65,.99)*(1-riseLoad);
+    // With the feet closer, the trousers bear on a different part of the
+    // cushion. Follow its depression and the slope of the backrest.
+    const tuckedStance=smoothstep(options.seatStepBack||0,.035,.14);
+    const tuckedRecline=recline*tuckedStance;
     const seatOffset = .214 - .047*clamp(seatHeight-.48,0,.12)
-      + .005*smoothstep(sink,.008,.035) + .004*smoothstep(sink,.039,.055);
+      + .005*smoothstep(sink,.008,.035) + .004*smoothstep(sink,.039,.055)
+      + .009*tuckedStance*smoothstep(seatHeight,.49,.55) - .034*tuckedStance*smoothstep(sink,.040,.054);
     const splitFloor = options.floorAt ? Math.abs(limbs[0].groundY-limbs[1].groundY)*.47 : 0;
     const thighHeight = -splitFloor-.019*(options.objectGrip?.sockets.length===2?options.objectGrip.closure:0)+lerp(uprightHip,seatHeight+seatOffset-sink+.008*recline,sit) - (standingHip-.396*scale+state.lowGrip)*crouch;
     const shiftToSupport = (limbs[0].turnLift-limbs[1].turnLift)*.32;
     const braceShift=(reachIndex===0?1:-1)*.036*crouch;
     hipXYZ.set(.021*sway*(1-sit)+.012*turn+shiftToSupport+braceShift+.008*sit, thighHeight,
-      lerp(.025,-.040,sit)-.112*recline+.013*moving-.125*crouch);
+      lerp(.025,-.040,sit)-.112*recline+.017*tuckedRecline+.013*moving-.125*crouch);
     hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     const hipYaw = .078*Math.cos(p-.06)*moving;
     rotate(hips, q.setFromEuler(euler.set(.016*moving+.55*crouch+.27*seatHinge-.115*recline, hipYaw, .025*sway+.013*turn,'YXZ')));
+    const support=lerp(.60,.41,jog);
+    let turnDrop=0;
+    for(const [i,limb] of limbs.entries()){
+      const phase=(state.phase+i*.5)%1;
+      if(!limb.turnPlant || phase>support || plantForSeat)continue;
+      const hip=modelPosition(limb.leg.first,limb.leg.start);
+      target.copy(limb.stanceAnchor).applyMatrix4(parentInverse);
+      const reach=limb.leg.upper+limb.leg.lower-.003;
+      const spanSq=(hip.x-target.x)**2+(hip.z-target.z)**2;
+      const vertical=Math.sqrt(Math.max(0,reach*reach-spanSq));
+      turnDrop=Math.max(turnDrop,hip.y-target.y-vertical);
+    }
+    state.turnDrop=Math.max(Math.min(.065,turnDrop),(state.turnDrop||0)*Math.exp(-14*dt));
+    hipXYZ.y-=state.turnDrop;
+    hips.position.copy(hipXYZ).applyMatrix4(hipParentRest);
     // Above a counter, bring the shoulder over the planted feet to finish a
     // long reach. Floor pickups already get their forward travel from the crouch.
     let counterLean = 0;
@@ -445,6 +493,7 @@ function createMotion(root, skin) {
       counterLean = .25*smoothstep(span,.40,.61)*smoothstep(elevation,.55,.89)*(1-sit)*state.reach;
     }
     const object=options.objectGrip;
+    if(!object?.padDriven)resetCupClosure();
     const burden=object?.sockets.length===2 ? object.closure : 0;
     state.lookYaw=damp(state.lookYaw,clamp(options.lookYaw||0,-.72,.72),13,dt);
     state.lookPitch=damp(state.lookPitch,clamp(options.lookPitch||0,-.45,.52),13,dt);
@@ -488,7 +537,6 @@ function createMotion(root, skin) {
       sipWrist.x -= .028;
     }
 
-    const support=lerp(.60,.41,jog);
     const rollDuration=.32; // Fraction of support spent rolling onto the toes.
     const toeOffPitch=lerp(.98,1.15,smoothstep(speed,1.25,1.60));
     const stepCenter=-(.030+.032*smoothstep(speed,1.18,1.57))*briskWalk;
@@ -534,7 +582,24 @@ function createMotion(root, skin) {
         : lerp(-.045,.12,smoothstep(backT,0,1));
       pitch=lerp(pitch,backPitch,reverse)*(1-sideStep*.94);
       if(phase>support)toeRelease=lerp(toeRelease,1,reverse*smoothstep(backT,.66,.96));
-      const sidestep = phase>support ? .008*Math.sin(Math.PI*(phase-support)/(1-support))**2*moving : 0;
+      // Straight walking places the ankles roughly 13% of a leg length apart.
+      // Change lanes with the airborne foot and keep the last placement at rest.
+      const swingProgress=(phase-support)/(1-support);
+      const sidestep=phase>support ? .008*Math.sin(Math.PI*swingProgress)**2*moving : 0;
+      if(phase<=support)limb.takeoffInset=limb.trackInset;
+      else if(speed>.05 && !feetAnchored){
+        const walkHalfWidth=.065*(limb.leg.upper+limb.leg.lower);
+        let inset=(restHalfWidth-walkHalfWidth)*forwardTrack;
+        if(lateral>.03){
+          // A switch to strafing can carry the hips across the planted foot.
+          // Land outside its actual footprint, including diagonal changes.
+          target.copy(limbs[1-i].lastFoot).applyMatrix4(parentInverse);
+          const openX=sign*(openHalfWidth+sidestep)+direction.x*(offset+stepCenter);
+          inset=Math.min(inset,sign*(openX-target.x)-.10);
+        }
+        limb.trackInset=lerp(limb.takeoffInset,inset,smoothstep(swingProgress,0,.88));
+      }
+      const halfWidth=openHalfWidth-limb.trackInset;
       const angle = pitch*legWeight*(1-sit);
       const slot = clamp(flatSoleSlot+angle/pitchStep,0,limb.sole.heights.length-1.001);
       const lo = Math.floor(slot);
@@ -548,15 +613,23 @@ function createMotion(root, skin) {
       limb.ankle.applyAxisAngle(up,footYaw);
       const stancePhase=phase/support;
       const flatStance=speed>.06 && !plantForSeat && !seated && stancePhase>=.13 && stancePhase<.87;
-      if(flatStance){
-        target.copy(limb.ankle).applyMatrix4(root.matrixWorld);
-        if(!limb.lockedStance){limb.stanceAnchor.copy(target);limb.stanceYaw=limb.plantYaw;}
-        const weight=smoothstep(stancePhase,.13,.20)*(1-smoothstep(stancePhase,.67,.87));
+      if(flatStance && !limb.lockedStance){
+        limb.stanceAnchor.copy(limb.ankle).applyMatrix4(root.matrixWorld);
+        limb.stanceYaw=limb.plantYaw;
+      }
+      if(!limb.lockedStance || speed<.06 || plantForSeat || seated || stancePhase<.13)limb.turnPlant=false;
+      if(flatStance && Math.abs(yawDifference(limb.stanceYaw,limb.plantYaw))>.18)limb.turnPlant=true;
+      // A change of heading can take the hip far from its old line of travel.
+      // Roll off the planted ball, then carry the old heading into the lifted swing.
+      const turningSupport=limb.turnPlant && swingProgress<.52;
+      if(flatStance || turningSupport){
+        const release=turningSupport?smoothstep(swingProgress,0,.52):smoothstep(stancePhase,.67,.87);
+        const weight=smoothstep(stancePhase,.13,.20)*(1-release);
         target.copy(limb.stanceAnchor).applyMatrix4(parentInverse).sub(limb.ankle);target.y=0;
-        limb.ankle.addScaledVector(target.clampLength(0,.18),weight);
+        limb.ankle.addScaledVector(target,weight);
         footYaw+=yawDifference(limb.plantYaw,limb.stanceYaw)*weight;
       }
-      limb.lockedStance=flatStance;
+      limb.lockedStance=flatStance || turningSupport;
       // Lock the foot placement first so the heel can still roll at contact.
       limb.ankle.x+=Math.sin(footYaw)*rollOffset;
       limb.ankle.z+=Math.cos(footYaw)*rollOffset;
@@ -574,7 +647,20 @@ function createMotion(root, skin) {
         }else limb.braking=false;
       }
       limb.sitAnkle.set(sign*.132*scale, limb.sole.heights[flatSoleSlot]+.001, (.321 + .018*i)*scale);
-      if(feetAnchored)limb.ankle.copy(limb.seatPlant).applyMatrix4(parentInverse);
+      if(feetAnchored){
+        // Take two short backing steps before loading the seat. Keep these
+        // world footprints through descent and rise, then step out in reverse.
+        const step=clamp((options.seatFootwork||0)*2-i,0,1);
+        const distance=Math.max(0,(options.seatStepBack||0)+(i===0?.021:-.021));
+        const progress=smoothstep(step,0,1), travel=distance*progress;
+        // Open the walking stance one foot at a time to support the seat transfer.
+        const outward=sign*limb.trackInset*progress;
+        limb.ankle.copy(limb.seatPlant);
+        limb.ankle.x+=Math.cos(limb.plantYaw)*outward-Math.sin(root.rotation.y)*travel;
+        limb.ankle.z-=Math.sin(limb.plantYaw)*outward+Math.cos(root.rotation.y)*travel;
+        limb.ankle.y+=Math.min(.042,Math.hypot(distance,limb.trackInset)*.30)*Math.sin(Math.PI*step)**2;
+        limb.ankle.applyMatrix4(parentInverse);
+      }
       else limb.ankle.lerp(limb.sitAnkle, sit);
       if(options.floorAt && !feetAnchored){
         // The wide toe and angled heel can cross an edge before the ankle
@@ -698,7 +784,7 @@ function createMotion(root, skin) {
         // Preserve the intended cup arc as the palm and fingers wrap around it.
         // Roll the wrist around the cylinder during a sip without sliding the pads.
         gripFrame.setFromAxisAngle(up,sipApproach*lift).multiply(q.setFromAxisAngle(right,cupTilt))
-          .multiply(q.setFromAxisAngle(up,.60*lift));
+          .multiply(q.setFromAxisAngle(up,.55*lift));
         if(options.carryRotation)gripFrame.copy(rootQ).invert().multiply(options.carryRotation);
         gripRotation.copy(gripFrame).multiply(bindToGrip);
         intendedCup.copy(limb.wrist).addScaledVector(limb.wristDirection,limb.palmLength);
@@ -728,8 +814,10 @@ function createMotion(root, skin) {
         // Balance the weight of the upper arm against the knuckle direction.
         // The forearm turns toward the tool while the wrist stays in line.
         target.copy(palmAxis).applyQuaternion(objectFrame).negate();
-        restElbow.lerp(target,object.grasp==='ladle'?.58:.48);
+        const palmWeight=object.grasp==='ladle'?.58+.29*(object.worktop||0):.48;
+        restElbow.lerp(target,palmWeight);
         if(object.grasp==='remote')restElbow.x+=sign*.12;
+        if(object.stir)restElbow.x+=sign*.19*object.stir;
         elbowGuide.lerp(restElbow,object.amount);
       }else if(grasp && object.grasp!=='tumbler'){
         // Bring the elbow behind the intended palm line. The side bias keeps
@@ -737,6 +825,11 @@ function createMotion(root, skin) {
         target.copy(palmAxis).applyQuaternion(objectFrame).negate();
         target.x+=sign*.36;target.z-=.12;
         elbowGuide.lerp(target,object.amount*.87);
+      }
+      const study=options.handStudy?.side===limb.side ? options.handStudy : null;
+      if(study){
+        limb.wrist.set(sign*.23,1.055,.30);
+        elbowGuide.set(sign*.30,-.64,-.55);
       }
       solve(limb.arm,limb.wrist,elbowGuide);
       const freeSwing=moving*forwardWalk*(1-sit)*(1-Math.max(handHold,handReach,occupied));
@@ -776,18 +869,31 @@ function createMotion(root, skin) {
           limb.hand.quaternion.copy(limb.hand.parent.getWorldQuaternion(parentQ).invert()).multiply(fixedHand);
         }else limb.hand.quaternion.copy(looseHand.slerp(limb.hand.quaternion,object.amount));
       }
-      if(grasp || handHold>.001 || lapWeight>.001)
+      const operatingFixture=options.fixture && i===reachIndex && handReach>.002;
+      if(study){
+        // Start in the forearm's bind-relative frame. Turn the palm about
+        // the elbow-to-wrist axis using the same roll solver as the props.
+        const parent=limb.hand.parent.getWorldQuaternion(parentQ);
+        foreAxis.subVectors(limb.arm.final,limb.arm.bend).normalize().applyQuaternion(rootQ);
+        handWorld.copy(parent).multiply(rest.get(limb.hand).local)
+          .premultiply(twist.setFromAxisAngle(foreAxis,study.turn));
+        limb.hand.quaternion.copy(parent.invert()).multiply(handWorld);
+        shareForearmRoll(limb,1,dt,true);
+      }else if(!operatingFixture && (grasp || handHold>.001 || lapWeight>.001))
         shareForearmRoll(limb,Math.max(grasp?object.amount:0,handHold,lapWeight),dt,Boolean(grasp && object.grasp==='ladle'));
-      else if(!options.fixture || i!==reachIndex)limb.roll=0;
+      else if(!operatingFixture){limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;}
       if(pickingLadle){
         // Before contact the free hand follows the turning forearm. Limit the
         // rotation relative to that forearm until the pads arrive at the shaft.
         const jointTarget=looseHand.copy(rest.get(limb.hand).local).rotateTowards(limb.hand.quaternion,lerp(.70,Math.PI,object.closure));
         limb.hand.quaternion.copy(pickupHand.rotateTowards(jointTarget,6*dt));
       }
+      const cupDigits=i===0 && object?.padDriven ? cupClosure(object,limb,dt) : null;
+      if(i===0)state.cupReady=Boolean(cupDigits?.every(v=>v>=.998));
       for (const [jointIndex,f] of limb.fingers.entries()) {
+        const digit=Math.floor(jointIndex/3),joint=jointIndex%3;
         const relaxed = lerp(lerp(.37,-.06,lapWeight),.85,handHold)*(1-.44*handReach);
-        let flex = lerp(relaxed,1.18,clamp(options.grip||0,0,1)*handReach);
+        let flex = relaxed;
         if(options.fixture && i===reachIndex){
           const finger=Math.floor(jointIndex/3);
           const pressing=options.fixture==='press';
@@ -795,18 +901,21 @@ function createMotion(root, skin) {
           flex=lerp(flex,curl,handReach);
         }
         f.bone.quaternion.copy(f.local).multiply(q.setFromAxisAngle(f.axis,f.amount*flex));
+        if(study)f.bone.quaternion.copy(f.local);
+        const closure=study ? study.closure : !options.fixture && (options.grip||0)*handReach;
+        if(closure>0)f.bone.quaternion.slerp(limb.fist[jointIndex],fingerClosure('fist',digit,joint,closure));
         if(i===0 && handHold>0)f.bone.quaternion.slerp(limb.fits.tumbler.pose[jointIndex],handHold);
         if(grasp){
           // Open before contact. The tips close slightly after the knuckles.
-          const open=object.amount*(1-object.closure);
+          const open=cupDigits?object.amount:object.amount*(1-object.closure);
           f.bone.quaternion.slerp(f.local,open);
-          const offset=(jointIndex%3)*.055;
-          f.bone.quaternion.slerp(grasp.pose[jointIndex],smoothstep(object.closure,offset,1));
+          const wrap=cupDigits?smoothstep(cupDigits[digit],.035*joint,1):fingerClosure(object.grasp,digit,joint,object.closure);
+          f.bone.quaternion.slerp(grasp.pose[jointIndex],wrap);
           if(object.press && i===0 && jointIndex<3)
             f.bone.quaternion.slerp(limb.fits.remotePress.pose[jointIndex],object.press);
         }
       }
-      if(options.fixture && i===reachIndex && handReach>.002){
+      if(operatingFixture){
         // Correct the solved wrist by the actual distal pad's residual. Keep
         // the articulated fingers and the wrist's world orientation intact.
         if(options.handleTurn){
@@ -870,10 +979,13 @@ function createMotion(root, skin) {
     state.eyeHeight=getEyePosition(temp).applyMatrix4(parentInverse).y;
   }
 
-  // The authoring pass records the eye and lip vertices on the purchased skin.
+  // The two skin landmarks ride the lids. Skin their rest positions to the
+  // moving head so closing the lids never moves the camera or gaze origin.
   function getEyePosition(result) {
-    skin.getVertexPosition(anatomy.eyes[0],result);
-    skin.getVertexPosition(anatomy.eyes[1],otherEye);
+    const [left,right] = anatomy.eyes;
+    const restPositions = skin.geometry.attributes.position;
+    skin.applyBoneTransform(left,result.fromBufferAttribute(restPositions,left));
+    skin.applyBoneTransform(right,otherEye.fromBufferAttribute(restPositions,right));
     return result.lerp(otherEye,.5).applyMatrix4(skin.matrixWorld);
   }
 
@@ -911,14 +1023,14 @@ function createMotion(root, skin) {
   }
   function reset() {
     Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,turn:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
-    feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;
+    feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;state.turnDrop=0;
     approachingLadle=false;
-    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
+    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.trackInset=0;limb.takeoffInset=0;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }
   reset();
-  return {root,update,reset,measureJoints,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,state};
+  return {root,update,reset,measureJoints,getHandPosition,getIndexPad,getRemoteThumbPad,getCupPose,getObjectSocket,getObjectPose,getEyePosition,hasGripSupport,state};
 }
 
 // Read the visible skin and prop only when requested by a QA client.
@@ -946,7 +1058,8 @@ export function measureTumblerGrip(skin, center, rotation) {
     opposition=Math.min(...['Index3','Middle3'].map(n=>
       Math.acos(Math.cos(pads.get(n).angle-pads.get('Thumb3').angle))*180/Math.PI));
   }
-  return {padErrorMm:padError*1000,penetrationMm:penetration*1000,oppositionDeg:opposition};
+  const digitGapsMm=padNames.slice(1).map(n=>pads.has(n)?1000*pads.get(n).gap:null);
+  return {padErrorMm:padError*1000,penetrationMm:penetration*1000,oppositionDeg:opposition,digitGapsMm};
 }
 
 async function applyClosedLids(skin,parser) {
@@ -980,8 +1093,13 @@ async function applyClosedLids(skin,parser) {
   };
 }
 
+export const legacyEyeSurfaces = ['AriEyes', 'AriLidRims'];
+
 export async function createAri() {
-  const model = await new GLTFLoader().loadAsync(new URL('./ari.glb', import.meta.url).href);
+  const modelURL = new URL('./ari.glb', import.meta.url);
+  const revision = new URL(import.meta.url).searchParams.get('model');
+  if (revision) modelURL.searchParams.set('v', revision);
+  const model = await new GLTFLoader().loadAsync(modelURL.href);
   const root = new THREE.Group();
   root.name = 'Ari Kale';
   root.add(model.scene);
@@ -989,6 +1107,8 @@ export async function createAri() {
   if (!skin?.isSkinnedMesh || skin.skeleton.bones.length!==52) throw Error('Ari’s purchased skeleton could not be loaded.');
   if (!skin.userData.anatomy) throw Error('This build needs the 5 ft 8 in Ari model. Rebuild character/ari.glb with character/build_character.py.');
   await applyClosedLids(skin,model.parser);
+  // Earlier PR builds include opaque overlays in front of the photographed eyes.
+  for (const name of legacyEyeSurfaces) model.scene.getObjectByName(name)?.removeFromParent();
   finishMaterials(model.scene);
   return createMotion(root,skin);
 }

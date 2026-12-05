@@ -14,6 +14,9 @@ run('tests/physics.mjs');
 run('tests/walking-continuity.mjs');
 run('tests/apartment.mjs');
 run('character/verify.cjs');
+run('tests/eyes.mjs');
+run('tests/ears.mjs');
+run('tests/hand-coordination.mjs');
 run('tests/biomechanics.mjs');
 run('tests/forward-walk.mjs');
 run('tests/action-joints.mjs');
@@ -25,6 +28,7 @@ for(const hz of ['30','60','120']) {
 }
 for(const hz of ['30','60','120','variable']){
   for(const path of ['hero','ladle'])run('tests/endurance-local.mjs',['-',path],{ENDURANCE_HZ:hz});
+  run('tests/endurance-feedback.mjs',[hz]);
 }
 run('tests/tour.mjs',['handling','variable']);
 run('tests/tour.mjs',['apartment','variable']);

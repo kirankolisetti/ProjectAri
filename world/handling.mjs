@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {roomAt} from './apartment.mjs';
 import {createHousehold,stirringPot} from './household.mjs';
+import {sustainedSupport} from '../character/grip-measure.mjs';
 
 const smooth=T.MathUtils.smoothstep;
 const stationary={vx:0,vz:0};
@@ -82,6 +83,7 @@ export function createHandling(sim,scene,kit){
     if(!o)return null;
     objectGrip.approaching=gesture?.a.kind==='item' && !props.held && !gesture.applied;
     objectGrip.sockets=o.sockets;objectGrip.grasp=o.spec.grasp;frameQ.fromArray(o.spec.frame);objectGrip.press=0;
+    objectGrip.worktop=0;objectGrip.stir=0;
     if(o.id==='ladle'){
       if(!props.held && gesture?.a.kind==='item'){
         // Align the fingers with the approach projected across the shaft.
@@ -130,12 +132,30 @@ export function createHandling(sim,scene,kit){
       if(o.id==='book'||o.id==='bottle'){position.y+=.16*motion;angles.x-=.46*motion;angles.y+=.33*motion;}
       if(o.id==='bucket'||o.id==='case')angles.x=.10*Math.min(1,manualSpeed)*Math.sin(actor.state.phase*2*Math.PI);
       actor.root.updateWorldMatrix(true,false);position.applyMatrix4(actor.root.matrixWorld);
-      rotation.setFromEuler(angles).premultiply(actor.root.getWorldQuaternion(solvedQ));
+      rotation.setFromEuler(angles);
+      if(o.id==='ladle' && !seated){
+        // Lift the whole swept utensil before the low bowl crosses a worktop.
+        // Cover the arc between the previous and requested headings as Ari turns.
+        const radius=o.spec.size[2]*.5+.02;
+        const top=sim.supportHeightAt(position.x,position.z,actor.root.position.y+1.04,.20,'blocksProps',radius);
+        const raise=smooth(top+radius-position.y,0,.10);
+        rotation.premultiply(aimQ.setFromEuler(angles.set(-.20*raise,.20*raise,0,'YXZ')));
+        const placeWeight=gesture?.a.kind==='put'?1-smooth(gesture.time,0,.35):1;
+        objectGrip.worktop=raise*(1-motion)*smooth(age,.12,.58)*placeWeight;
+        let bottom=0;
+        for(const sample of o.sweep){
+          bottom=Math.min(bottom,axis.copy(sample).applyQuaternion(rotation).y,
+            axis.copy(sample).applyQuaternion(o.mesh.quaternion).y);
+        }
+        position.y=Math.max(position.y,top-bottom+.025);
+      }
+      rotation.premultiply(actor.root.getWorldQuaternion(solvedQ));
       if(o.id==='remote' && useTarget && motion>0){
         aimQ.setFromRotationMatrix(aimBasis.lookAt(screen,position,up));
         rotation.slerp(aimQ,motion);
       }
       if(o.id==='ladle' && useTarget && motion>0){
+        objectGrip.stir=motion;
         // Move above the opening first. Lower the bowl through the clear centre,
         // describe one circle, then lift above the rim before drawing it back.
         const descend=smooth(useTime,.43,.67)*(1-smooth(useTime,1.53,1.78));
@@ -196,7 +216,7 @@ export function createHandling(sim,scene,kit){
     }else if(gesture?.a.kind==='item'&&!gesture.applied){
       returnGrip=null;position.copy(o.mesh.position);rotation.copy(o.mesh.quaternion);
       const t=gesture.time;objectGrip.amount=smooth(t,.08,.52);
-      objectGrip.closure=smooth(t,.42,.73);
+      objectGrip.closure=smooth(t,...o.spec.pickupClose);
     }else if(returnGrip){
       releaseAge+=dt;position.copy(from);rotation.copy(fromQ);frameQ.copy(releasedFrame);
       objectGrip.amount=1-smooth(releaseAge,.09,.32);objectGrip.closure=1-smooth(releaseAge,0,.18);
@@ -209,11 +229,14 @@ export function createHandling(sim,scene,kit){
     if(!grip)return;
     const o=props.held||gesture?.a.item;
     if(!o)return;
-    if(!props.held && gesture?.a.kind==='item' && !gesture.applied && grip.closure>.998){
+    if(!props.held && gesture?.a.kind==='item' && !gesture.applied){
+      if(grip.closure<=.80){gesture.padContactSince=null;return;}
       const contacts=o.sockets.map((_,i)=>actor.getObjectSocket(grip,i,points[i],socketFrame));
-      if(props.take(o,contacts)){
+      const near=contacts.every((p,i)=>p.distanceToSquared(props.socket(o,i,middle))<.008**2);
+      const supported=sustainedSupport(gesture,near && actor.hasGripSupport(o.id,o.mesh.position,o.mesh.quaternion,o.sockets,grip.frame));
+      if(supported && grip.closure>.998 && props.take(o,contacts)){
         age=0;carryTuck=0;placementLift=0;from.copy(o.mesh.position);fromQ.copy(o.mesh.quaternion);
-        gesture.applied=true;gesture.latchTime=gesture.time;
+        gesture.applied=true;gesture.latchTime=gesture.time;o.supportBeforeLiftMs=(gesture.time-gesture.padContactSince)*1000;
       }
     }else if(props.held){
       actor.getObjectPose(grip,solved,solvedQ);props.follow(solved,solvedQ);

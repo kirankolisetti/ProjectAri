@@ -1,5 +1,6 @@
 """Build the static site and a standalone HTML edition, including all assets, with Python 3."""
 import base64
+import hashlib
 import json
 import mimetypes
 import posixpath
@@ -128,6 +129,18 @@ def offline_html(runtime, html):
                       ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
     return html.replace('</head>', '<script id="apartment-data" type="application/json">'+pack+'</script>'+BOOTSTRAP+'\n</head>')
 
+def site_html(html, modules):
+    # Resolve relative imports against this page, including those in nested
+    # directories. Script src entries are fetched before import-map resolution.
+    def imports(match):
+        config = json.loads(match[1])
+        config['imports'].update(modules)
+        return '<script type="importmap">' + json.dumps(config) + '</script>'
+
+    html = re.sub(r'<script type="importmap">(.*?)</script>', imports, html, count=1, flags=re.S)
+    return ENTRY.sub(lambda m: m[0].replace(m[1], modules[m[1]]), html)
+
+
 def write_standalone(path, html):
     temporary = path.with_suffix('.html.tmp')
     temporary.write_text(html)
@@ -136,6 +149,7 @@ def write_standalone(path, html):
 
 def build():
     runtime = files()
+    appearance_module = runtime.pop('appearance.mjs')
     index = runtime['index.html'].read_text()
     panel = (ROOT/'tests/browser-smoke-panel.html').read_text()
     if len(ENTRY.findall(index)) != 1:
@@ -150,18 +164,33 @@ def build():
     for name in ['endurance-route.mjs', 'endurance-page.mjs']:
         runtime[name] = ROOT/'tests'/name
     write_standalone(OFFLINE_TEST, offline_html(runtime, test_page))
+    runtime['appearance.mjs'] = appearance_module
+    runtime['appearance.html'] = ROOT/'appearance.html'
+    def fingerprint(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+    modules = {'./'+name: './'+name+'?v='+fingerprint(path) for name, path in runtime.items()
+               if path.suffix in MODULES and not name.startswith('vendor/')}
+    if 'character/ari.glb' in runtime:
+        modules['./character/ari.js'] += '&model=' + fingerprint(runtime['character/ari.glb'])
     for name, path in runtime.items():
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
-    for name in ['motion-review.html', 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
+        if name in ('index.html', 'appearance.html'):
+            destination.write_text(site_html(path.read_text(), modules))
+        else:
+            shutil.copy2(path, destination)
+    for name in ['motion-review.html', 'evidence/ari-photorealism.jpg', 'evidence/ari-ear-relief.jpg', 'evidence/ari-eye-clarity.jpg',
+                 'evidence/ari-ear-and-grip.jpg',
+                 'evidence/ari-jason-motion.mp4', 'evidence/ari-jason-postures.jpg',
                  'evidence/sofa-transfer.webm', 'evidence/live-posture.json']:
         destination = DIST / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT/'docs'/name, destination)
-    review_link = '<a href="./motion-review.html" style="color:#b3f7c1">Watch the motion comparison</a>'
-    (DIST/'qa.html').write_text(test_page.replace('</aside>', review_link + '</aside>'))
-    print(f'Static site: {DIST} (including qa.html and motion-review.html)')
+    review_link = ('<a href="./appearance.html" style="color:#b3f7c1">Inspect Ari’s appearance</a> · '
+                   '<a href="./motion-review.html" style="color:#b3f7c1">Watch the motion comparison</a>')
+    (DIST/'qa.html').write_text(site_html(test_page.replace('</aside>', review_link + '</aside>'), modules))
+    print(f'Static site: {DIST} (including qa.html, appearance.html and motion-review.html)')
 
 if __name__ == '__main__':
     import argparse

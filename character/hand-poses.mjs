@@ -1,5 +1,33 @@
 // Bind-space centres in metres; rotations are exponential maps for the three joints of each digit.
 // Ordered thumb, index, middle, ring, little. Fitted on the deformed purchased skin.
+// Comfortable unloaded fist. The four tips settle on the palm; the thumb
+// sweeps across the outside of the flexed index and middle fingers.
+export const fistDigits = [
+  [[.1243,.8941,-.6634],[.6101,-.3925,.1015],[.8447,-.3553,-.5375]],
+  [[-.0015,.7021,0],[0,1.4220,0],[0,.8623,0]],
+  [[.1147,.7403,0],[0,1.5155,0],[0,1.0094,0]],
+  [[.2023,.8050,0],[0,1.5124,0],[0,.8903,0]],
+  [[.4624,.7688,0],[0,1.4565,0],[0,.7102,0]]
+];
+
+// Small differences in the purchased left palm depth and finger lengths.
+export const leftFistKnuckleOffsets=[0,-.05,0,-.025,.095];
+
+// Closure is reversible. The guiding digits engage first on a shaft, the
+// underside fingers first on a handle, and the thumb last on an empty fist.
+const cylinder = [.12,.035,0,.055,.11], hook = [.22,.09,0,.025,.07];
+const starts = {
+  fist:[.30,.12,.06,.025,0], ladle:[.035,0,.045,.23,.31],
+  remote:[.25,.12,.035,0,.055], book:[.22,.095,.025,0,.05],
+  bucket:hook, case:hook, bottle:cylinder, tumbler:cylinder
+};
+export function fingerClosure(grasp,digit,joint,amount) {
+  const start=starts[grasp][digit]+[0,.045,.095][joint];
+  const end=.78+start*.53;
+  const t=Math.max(0,Math.min(1,(amount-start)/(end-start)));
+  return t*t*(3-2*t);
+}
+
 export const handPoses = {
   tumbler: {center:[0.0574553,0.0007177,0.0745552], digits:[
     [[-1.359524,-0.353272,0.140569],[-0.802018,1.080929,-0.514859],[-0.323913,0.881872,-0.279775]],
@@ -26,8 +54,8 @@ export const handPoses = {
     [[-0.76982,-0.00241,-0.71253],[0.0338,0.31713,-0.78425],[0.08313,0.32802,-0.36921]],
     [[-0.01683,0.4327,-0.046],[0.00258,0.71304,-0.01234],[0.00414,0.4252,-0.0066]],
     [[-0.06409,0.47628,-0.13058],[0.00705,0.74118,-0.03652],[0.00217,0.5237,-0.01313]],
-    [[0.0,0.31564,-0.0],[0.0,0.34969,0.0],[0.0,0.28833,0.0]],
-    [[0.0,0.31564,-0.0],[0.0,0.34969,-0.0],[0.0,0.28833,-0.0]],
+    [[0,.38,0],[0,.49,0],[0,.32,0]],
+    [[0,.26,0],[0,.36,0],[0,.27,0]],
   ]},
   bottle: {center:[0.057807, 0.000269, 0.073068], digits:[
     [[-0.9623,0.25994,-0.00995],[0.00649,1.04339,-0.53619],[0.15468,0.6873,-0.62254]],

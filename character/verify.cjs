@@ -143,8 +143,40 @@ async function verifyBraking(createAri, THREE) {
   }
 }
 
+function verifyHandUVs(mesh) {
+  const {uv, skinIndex, skinWeight} = mesh.geometry.attributes;
+  const indices = mesh.geometry.index.array;
+  const sideByBone = mesh.skeleton.bones.map(bone => bone.name.includes('RightHand') ? 0 : bone.name.includes('LeftHand') ? 1 : -1);
+  const sideByVertex = Array.from({length:uv.count}, (_,vertex) => {
+    const weight = [0,0];
+    for (let j=0;j<4;j++) {
+      const side=sideByBone[skinIndex.getComponent(vertex,j)];
+      if (side>=0) weight[side]+=skinWeight.getComponent(vertex,j);
+    }
+    return weight.findIndex(w=>w>.5);
+  });
+  const counts=[Array(8).fill(0),Array(8).fill(0)];
+  for (let t=0;t<indices.length;t+=3) {
+    const tri=[indices[t],indices[t+1],indices[t+2]], side=sideByVertex[tri[0]];
+    if (side<0 || !tri.every(i=>sideByVertex[i]===side)) continue;
+    const x=tri.map(i=>2048*uv.getX(i)-side*512);
+    const charts=tri.map((id,i)=>{
+      const y=2048*uv.getY(id)-1280;
+      if (y>=400) return 1+Math.floor(x[i]/256);
+      return x[i]<96 ? 3+Math.floor(y/80) : 0;
+    });
+    assert.ok(x.every(u=>u>=0 && u<512) && charts.every(c=>c===charts[0]),'Hand triangle interpolates between charts');
+    // The cylindrical strip repeats every 240 texels; a triangle crossing
+    // its wrap must sample adjacent texels in one of the periodic gutters.
+    assert.ok(Math.max(...x)-Math.min(...x)<120,'Hand triangle interpolates across its UV wrap');
+    counts[side][charts[0]]++;
+  }
+  assert.ok(counts.flat().every(n=>n>0),'Missing arm, palm, dorsal hand or fingertip triangles');
+}
+
 function verifyAnatomy(ari, THREE) {
   const mesh = ari.root.getObjectByName('Skin');
+  verifyHandUVs(mesh);
   const {position} = mesh.geometry.attributes;
   const {scalp, neckRange, stature} = mesh.userData.anatomy;
   const points = Array.from({length:position.count}, () => new THREE.Vector3());

@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from bake_portrait import HAIR, LEVELS, VIEWS
+from hand_surface import ARM_ROWS, TILE_WIDTH, bake_hand_plate, hand_charts, hand_plate, nail_pixels, plate_pixels
 
 # Bind-space coordinates, before the common stature scale, in metres.
 AXIS_Z = .041
@@ -25,6 +26,7 @@ def tessellate(g, primitive):
     """One curved subdivision. Keep vendor vertices and weights at their knots."""
     src = {k: np.array(g.values(i)) for k, i in primitive['attributes'].items()
            if k in ('POSITION','NORMAL','JOINTS_0','WEIGHTS_0')}
+    src['STOCK_UV'] = np.array(g.values(primitive['attributes']['TEXCOORD_0']))
     tri = np.array(g.values(primitive['indices']), dtype=int).reshape(-1, 3)
     return subdivide(src,tri)
 
@@ -62,6 +64,9 @@ def subdivide(src, tri):
     for i,j,k in tri:
         a,b,c = mid(i,j),mid(j,k),mid(k,i)
         faces.extend(((i,a,c),(a,j,b),(c,b,k),(a,b,c)))
+    if 'STOCK_UV' in src:
+        uv = src['STOCK_UV']
+        src['STOCK_UV'] = np.concatenate((uv,uv[np.array(list(edges))].mean(axis=1)))
     for name, extra in [('POSITION',new_p),('NORMAL',new_n),('JOINTS_0',new_j),('WEIGHTS_0',new_w)]:
         src[name] = np.concatenate((src[name],extra))
     return src, np.asarray(faces)
@@ -102,11 +107,12 @@ def portrait_chart(attrs, faces):
     return attrs, faces
 
 
-def chart_points(attrs, faces, width, height):
-    """Rasterize the bind position of each painted texel, including the UV wrap."""
+def chart_points(attrs, faces, width, height, values=None):
+    """Rasterize bind-space attributes for each painted texel, including the UV wrap."""
     p = attrs['POSITION']
+    data = p if values is None else values
     uv = attrs['TEXCOORD_0']*[width,height]-.5
-    xyz = np.zeros((height,width,3), dtype=np.float32)
+    xyz = np.zeros((height,width,data.shape[1]), dtype=np.float32)
     coverage = np.zeros((height,width), dtype=bool)
     for f in faces:
         if p[f,1].max() < BOTTOM:
@@ -128,7 +134,7 @@ def chart_points(attrs, faces, width, height):
         s = (ba[0]*y-ba[1]*x)/det
         inside = (s>=-1e-6)&(t>=-1e-6)&(s+t<=1.000001)
         iy,ix = yy[inside],xx[inside]%width
-        xyz[iy,ix] = p[f[0]]+t[inside,None]*(p[f[1]]-p[f[0]])+s[inside,None]*(p[f[2]]-p[f[0]])
+        xyz[iy,ix] = data[f[0]]+t[inside,None]*(data[f[1]]-data[f[0]])+s[inside,None]*(data[f[2]]-data[f[0]])
         coverage[iy,ix] = True
     return xyz, coverage
 
@@ -143,6 +149,11 @@ def sample_chart(atlas, col, hair, q, y):
             +(atlas[b+1,a]*(1-fx)+atlas[b+1,a+1]*fx)*fy)
 
 
+def nape_taper(x):
+    # The reference's off-centre tuft spans just a few millimetres vertically.
+    return .0048*np.exp(-((x-.024)/.013)**2)
+
+
 def reference_colour(atlas, positions, hair):
     x,y,z = positions.T
     z = z-AXIS_Z
@@ -155,11 +166,24 @@ def reference_colour(atlas, positions, hair):
     profile = np.empty_like(front)
     for side,mask,q in [(1,left,-z),(3,~left,z)]:
         profile[mask] = sample_chart(atlas,side,hair,q[mask],chart_y[mask])
-    back = sample_chart(atlas,2,hair,-x,chart_y)
+    # Register the short undercut in both pigment and geometry. Otherwise the
+    # dark ends painted on the neck extend well below the modeled hair edge.
+    back_y = chart_y-nape_taper(x)*np.exp(-((chart_y-1.679)/.014)**2)
+    back = sample_chart(atlas,2,hair,-x,back_y)
     w1 = smooth(.72,1.36,angle_abs)[:,None]
     w2 = smooth(1.96,2.62,angle_abs)[:,None]
     rgb = (front*(1-w1)+profile*w1)*(1-w2)+back*w2
     if not hair:
+        # The rear portrait is lit more strongly than the two profiles at the
+        # same exposed neck height. Reduce this bias before blending the collar.
+        q, sy = np.meshgrid(np.linspace(-.018,.018,5),np.linspace(1.626,1.647,7))
+        q, sy = q.ravel(), sy.ravel()
+        side = (sample_chart(atlas,1,False,q,sy)+sample_chart(atlas,3,False,q,sy))*.5
+        rear = sample_chart(atlas,2,False,q,sy)
+        luma = np.array([.2126,.7152,.0722])
+        excess = np.clip(1-np.median(side@luma)/max(1,np.median(rear@luma)),0,.25)
+        nape = w2*(1-smooth(1.650,1.678,y))[:,None]
+        rgb *= 1-.68*excess*nape
         # Remove the broad lighting gradient where neck photography meets the
         # unphotographed shoulders. Keep local pores and beard along the jaw.
         neck = sample_chart(atlas,0,False,.035*np.tanh(x/.04),np.minimum(chart_y,1.634))
@@ -178,9 +202,29 @@ def embed_image(g, image, name, quality=94):
 
 
 HEAD_ROWS, BODY_ROWS = 1280, 768
+LIMB_PERIOD = 240
+LIMB_START = (TILE_WIDTH-LIMB_PERIOD)//2
+LIMB_PAD_V = 8
 
 
-def limb_charts(photo, tone):
+def limb_regions(p, faces):
+    center=p[faces].mean(axis=1)
+    arm=(np.abs(center[:,0])>.278)&(center[:,1]>.74)
+    foot=center[:,1]<.145
+    return np.where(arm, (center[:,0]>0).astype(int),
+                    np.where(foot,2+(center[:,0]>0).astype(int),-1))
+
+
+def sample_limb(tile, u, v):
+    x=4+503*u
+    y=6+(BODY_ROWS-13)*v
+    a,b=x.astype(int),y.astype(int)
+    dx,dy=(x-a)[...,None],(y-b)[...,None]
+    return ((tile[b,a]*(1-dx)+tile[b,a+1]*dx)*(1-dy)
+           +(tile[b+1,a]*(1-dx)+tile[b+1,a+1]*dx)*dy)
+
+
+def limb_charts(photo, tone, attrs, faces, hand_frames):
     """Unwrap photographed forearms, hands and insteps in four padded tiles."""
     photo=np.asarray(photo.convert('RGB'),dtype=float)
     yy,xx=np.mgrid[:BODY_ROWS,:512]
@@ -189,6 +233,8 @@ def limb_charts(photo, tone):
     across=np.sin((u-.5)*2*pi)
     facing=(np.cos((u-.5)*2*pi)+1)*.5
     tiles=[]
+    body_roughness=np.full((BODY_ROWS,4*TILE_WIDTH),171,np.uint8)
+    kinds=limb_regions(attrs['POSITION'],faces)
     for slot in range(4):
         if slot<2:
             levels=[0,.25,.52,.71,.81,.90,1]
@@ -211,8 +257,29 @@ def limb_charts(photo, tone):
         median=np.median(sampled[::8,::8],axis=(0,1))
         variation=np.clip(sampled/median,.61,1.43)
         strength=(.36+.49*facing)*smooth(0,.12,t)
-        tiles.append(np.uint8(np.clip(tone*(1+(variation-1)*strength[:,:,None]),0,255)))
-    return Image.fromarray(np.concatenate(tiles,axis=1))
+        source=np.uint8(np.clip(tone*(1+(variation-1)*strength[:,:,None]),0,255))
+        # Repeat the cylindrical strip into both gutters so adjacent mip levels
+        # and triangles passing through U=0 have ordinary neighbouring texels.
+        height=ARM_ROWS if slot<2 and hand_frames is not None else BODY_ROWS
+        folded=(xx[:height]-LIMB_START)/LIMB_PERIOD
+        v=np.clip((yy[:height]-LIMB_PAD_V)/(height-1-2*LIMB_PAD_V),0,1)
+        tile=np.empty_like(source)
+        tile[:height]=sample_limb(source,folded%1,v)
+        if height==ARM_ROWS:
+            hand=hand_frames[slot]
+            arm=faces[kinds==slot]
+            chart=hand_plate(attrs['POSITION'],arm,hand)
+            def base_rgb(xyz):
+                um,vm=limb_coordinates(xyz,slot).T
+                return sample_limb(source,um,vm)
+            for chart_id,x,y,digit in hand_charts(hand):
+                plate=bake_hand_plate(attrs,arm[chart==chart_id],hand,base_rgb,tone,digit)
+                h,w=plate.shape[:2]
+                tile[y:y+h,x:x+w]=plate[:,:,:3]
+                start=slot*TILE_WIDTH+x
+                body_roughness[y:y+h,start:start+w]=plate[:,:,3]
+        tiles.append(tile)
+    return Image.fromarray(np.concatenate(tiles,axis=1)), Image.fromarray(body_roughness)
 
 
 def limb_coordinates(p, kind):
@@ -247,14 +314,10 @@ def limb_coordinates(p, kind):
     return np.column_stack((.5+angle/(2*pi),np.clip(v,0,1)))
 
 
-def apply_body_chart(attrs, faces):
-    """Keep each triangle inside one chart and duplicate only its UV boundary."""
+def apply_body_chart(attrs, faces, hand_frames=None):
+    """Place each triangle inside its chart, preserving established skin indices."""
     p=attrs['POSITION']
-    center=p[faces].mean(axis=1)
-    arm=(np.abs(center[:,0])>.278)&(center[:,1]>.74)
-    foot=center[:,1]<.145
-    kinds=np.where(arm, (center[:,0]>0).astype(int),
-                   np.where(foot,2+(center[:,0]>0).astype(int),-1))
+    kinds=limb_regions(p,faces)
     coords=attrs['TEXCOORD_0'].copy()
     coords[:,1]*=HEAD_ROWS/(HEAD_ROWS+BODY_ROWS)
     result=faces.copy()
@@ -265,16 +328,54 @@ def apply_body_chart(attrs, faces):
         rows=np.flatnonzero(kinds==kind)
         ids,indices=np.unique(faces[rows],return_inverse=True)
         local=limb_coordinates(p[ids],kind)
-        uvs.append(np.column_stack(((kind*512+4+503*local[:,0])/2048,
-                                    (HEAD_ROWS+6+(BODY_ROWS-13)*local[:,1])/(HEAD_ROWS+BODY_ROWS))))
+        height=ARM_ROWS if kind<2 and hand_frames is not None else BODY_ROWS
+        uvs.append(np.column_stack(((kind*TILE_WIDTH+LIMB_START+.5+LIMB_PERIOD*local[:,0])/2048,
+                                    (HEAD_ROWS+LIMB_PAD_V+.5+(height-1-2*LIMB_PAD_V)*local[:,1])/(HEAD_ROWS+BODY_ROWS))))
         result[rows]=count+indices.reshape(-1,3)
         count+=len(ids)
         sources.append(ids)
     ids=np.concatenate(sources)
     used,indices=np.unique(result,return_inverse=True)
     mapped={name:values[ids[used]] for name,values in attrs.items() if name!='TEXCOORD_0'}
-    mapped['TEXCOORD_0']=np.concatenate(uvs)[used]
-    return mapped,indices.reshape(-1,3)
+    uv=np.concatenate(uvs)[used]
+    triangles=indices.reshape(-1,3)
+    # Keep the original index for its first chart. Append only vertices used
+    # on a second chart, including wrapped cylinder coordinates (styles 3/4).
+    styles=np.zeros_like(triangles)
+    for kind in range(4):
+        rows=np.flatnonzero(kinds==kind)
+        us=(uv[triangles[rows],0]*2048-kind*TILE_WIDTH-LIMB_START-.5)/LIMB_PERIOD
+        ordered=np.sort(us,axis=1)
+        gaps=np.diff(np.column_stack((ordered,ordered[:,0]+1)),axis=1)
+        start=ordered[np.arange(len(rows)),(np.argmax(gaps,axis=1)+1)%3]
+        wrap=(us<start[:,None]).astype(int)
+        turn=us+wrap
+        wrap-=((turn.max(axis=1)+turn.min(axis=1))>2)[:,None]
+        styles[rows]=np.where(wrap>0,4,np.where(wrap<0,3,0))
+        if kind<2 and hand_frames is not None:
+            chart=hand_plate(mapped['POSITION'],triangles[rows],hand_frames[kind])
+            styles[rows[chart>0]]=chart[chart>0,None]
+
+    pairs,inverse=np.unique(triangles*10+styles,return_inverse=True)
+    original,style=np.divmod(pairs,10)
+    appended=np.r_[False,original[1:]==original[:-1]]
+    destination=original.copy()
+    destination[appended]=len(uv)+np.arange(np.count_nonzero(appended))
+    order=np.r_[np.arange(len(uv)),original[appended]]
+    mapped={name:values[order] for name,values in mapped.items()}
+    uv=uv[order]
+    for sign,code in [(-1,3),(1,4)]:
+        uv[destination[style==code],0]+=sign*LIMB_PERIOD/2048
+    if hand_frames is not None:
+        p=mapped['POSITION']
+        for kind,hand in enumerate(hand_frames):
+            for chart_id,x,y,digit in hand_charts(hand):
+                indices=destination[(style==chart_id)&((p[original,0]>0)==bool(kind))]
+                pix=nail_pixels(p[indices],digit) if digit is not None else plate_pixels(p[indices],hand)
+                uv[indices,0]=(kind*TILE_WIDTH+x+pix[:,0]+.5)/2048
+                uv[indices,1]=(HEAD_ROWS+y+pix[:,1]+.5)/(HEAD_ROWS+BODY_ROWS)
+    mapped['TEXCOORD_0']=uv
+    return mapped,destination[inverse].reshape(-1,3)
 
 
 def closed_lid_reference(out, atlas, attrs, faces, xyz, gain):
@@ -304,7 +405,64 @@ def closed_lid_reference(out, atlas, attrs, faces, xyz, gain):
                 (right-left)/w,(bottom-top)/(HEAD_ROWS+BODY_ROWS)])
 
 
-def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
+def skin_finish(out, canvas, xyz):
+    """Recover local pigment and bake separate roughness and fine surface relief."""
+    h, w = canvas.shape[:2]
+    x, y, z = xyz.transpose(2, 0, 1)
+    front = smooth(.080, .124, z)
+    horizontal = np.abs(x)
+    cheeks = front * np.exp(-((horizontal-.047)/.029)**2 - ((y-1.723)/.028)**2)
+    forehead = front * np.exp(-(x/.063)**2 - ((y-1.801)/.022)**2)
+    bridge = front * np.exp(-(x/.0105)**2 - ((y-1.735)/.025)**2) * smooth(1.711, 1.722, y)
+    sockets = front * np.exp(-((horizontal-.035)/.021)**2 - ((y-1.742)/.008)**2)
+    nape = (1-smooth(.008, .053, z)) * smooth(1.540, 1.589, y) * (1-smooth(1.680, 1.714, y))
+    eyes = front * np.clip(1-((horizontal-.036)/.020)**2-((y-1.756)/.008)**2, 0, 1)
+    lips = front * np.exp(-((x/.027)**2+((y-1.686)/.008)**2))
+    moustache = front * np.exp(-(x/.029)**4 - ((y-1.695)/.0075)**2)
+    beard = front * np.exp(-(x/.053)**4 - ((y-1.663)/.019)**2)
+
+    base = Image.fromarray(canvas)
+    small = base.resize((w//8, h//8), Image.Resampling.BICUBIC)
+    broad = small.filter(ImageFilter.GaussianBlur(4)).resize((w,h), Image.Resampling.BILINEAR)
+    luminance = np.asarray(broad, dtype=np.float32) @ np.array([.2126,.7152,.0722],dtype=np.float32)
+    gain = np.clip((143/np.maximum(20,luminance))**.28, .91, 1.24)
+    # Sample exposed cheek tissue to attenuate the fixed ridge highlight and
+    # under-eye shadow. Clothing, eyelash pigment and the actual eye stay out.
+    cheek_value = np.median(luminance[cheeks>.78])
+    ridge_light = np.clip(1-cheek_value/np.maximum(1,luminance), 0, .22)
+    socket_shadow = np.clip(cheek_value/np.maximum(1,luminance)-1, 0, .28)
+    gain *= 1 - .80*bridge*ridge_light + .54*sockets*socket_shadow*(1-eyes)
+    # Enhance only existing photographed whiskers around the mouth and chin.
+    gray = base.convert('L')
+    strands = np.asarray(gray,dtype=np.float32)-np.asarray(gray.filter(ImageFilter.GaussianBlur(2.2)))
+    gain *= 1 + np.maximum(moustache, beard*.65)*(1-lips)*np.clip(.48*strands/np.maximum(35,luminance), -.065, .045)
+    colour = Image.fromarray(np.uint8(np.clip(canvas*gain[:,:,None], 0, 255)))
+
+    # glTF stores roughness in G. Wet eye/lip surfaces keep their own range.
+    r = .68 + .035*cheeks + .080*nape - .055*forehead - .105*bridge
+    rough = np.clip(r-.34*eyes-.14*lips + .045*np.maximum(moustache,beard), .31, .80)
+    orm = Image.new('RGB',(w,HEAD_ROWS+BODY_ROWS),(255,171,0))
+    rough_image = Image.fromarray(np.uint8(255*rough))
+    orm.paste(Image.merge('RGB',(Image.new('L',(w,h),255),rough_image,Image.new('L',(w,h)))),(0,0))
+
+    # Resolve only the fine photographed variation on bare skin at half atlas
+    # resolution. Strong pigment edges, eyelids and uncovered UVs stay planar.
+    nw, nh = w//2, h//2
+    fine = gray.resize((nw,nh),Image.Resampling.LANCZOS)
+    relief = (np.asarray(fine.filter(ImageFilter.GaussianBlur(.6)),dtype=np.float32)
+              - np.asarray(fine.filter(ImageFilter.GaussianBlur(2.0)),dtype=np.float32))
+    weight = np.maximum.reduce((cheeks,forehead,bridge*.72,nape*.30)) * (1-eyes)*(1-lips)*(1-moustache)
+    relief *= np.asarray(Image.fromarray(weight.astype(np.float32)).resize((nw,nh),Image.Resampling.BILINEAR))
+    dy, dx = np.gradient(relief)
+    normal = np.stack((-np.clip(.105*dx,-.33,.33),-np.clip(.105*dy,-.33,.33),np.ones_like(dx)),axis=-1)
+    normal /= np.linalg.norm(normal,axis=-1,keepdims=True)
+    normal_image = Image.new('RGB',(nw,(HEAD_ROWS+BODY_ROWS)//2),(128,128,255))
+    normal_image.paste(Image.fromarray(np.uint8(np.rint(127.5+127.5*normal))),(0,0))
+    normal_map = embed_image(out,normal_image,'Skin fine normals',quality=96)
+    return colour, gain, orm, normal_map
+
+
+def surface_material(out, atlas, attrs, faces, hair, body_photo=None, hand_frames=None, finish_ears=None):
     w,h = (1536,896) if hair else (2048,1280)
     xyz, mask = chart_points(attrs,faces,w,h)
     # This sample is inside the lower neck of the supplied frontal portrait.
@@ -318,7 +476,7 @@ def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
         rgb = reference_colour(atlas,p,hair)
         if hair:
             root_colour=reference_colour(atlas,p,False)
-            strand=smooth(.000,.022,p[:,1]-hairline(p))[:,None]
+            strand=(.22+.78*smooth(.001,.014,p[:,1]-hairline(p)))[:,None]
             rgb=root_colour*(1-strand)+rgb*strand
         if not hair:
             blend = smooth(1.505,1.612,p[:,1])[:,None]
@@ -333,20 +491,20 @@ def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
             mask |= exposed
     image = Image.fromarray(canvas)
     if not hair:
-        # Moderate low-frequency contrast in the diffuse channel. Pores, lips
-        # and eyebrows retain the high-frequency detail of the reference.
-        broad = np.asarray(image.resize((w//8,h//8)).filter(ImageFilter.GaussianBlur(4)).resize((w,h),Image.Resampling.BILINEAR), dtype=np.float32)
-        luma = broad @ np.array([.2126,.7152,.0722],dtype=np.float32)
-        gain = np.clip((143/np.maximum(20,luma))**.28,.91,1.24)
-        image = Image.fromarray(np.uint8(np.clip(canvas*gain[:,:,None],0,255)))
+        image, gain, orm, normal_map = skin_finish(out,canvas,xyz)
         combined=Image.new('RGB',(w,HEAD_ROWS+BODY_ROWS))
         combined.paste(image,(0,0))
         tone=np.array(image.getpixel((w//2,h-1)))
-        combined.paste(limb_charts(body_photo,tone),(0,HEAD_ROWS))
+        limbs, body_roughness=limb_charts(body_photo,tone,attrs,faces,hand_frames)
+        combined.paste(limbs,(0,HEAD_ROWS))
+        orm.paste(Image.merge('RGB',(Image.new('L',limbs.size,255),body_roughness,Image.new('L',limbs.size))),(0,HEAD_ROWS))
+        if finish_ears:
+            finish_ears(combined,orm)
+        rough_map=embed_image(out,orm.resize((512,512),Image.Resampling.LANCZOS),'Skin roughness')
         image=combined
     label = 'Parted hair' if hair else 'Ari skin'
     base = embed_image(out,image,label+' base colour')
-    pbr = dict(baseColorTexture=dict(index=base),roughnessFactor=.64 if hair else 1.,metallicFactor=0.)
+    pbr = dict(baseColorTexture=dict(index=base),roughnessFactor=1.,metallicFactor=0.)
     material=dict(name=label,pbrMetallicRoughness=pbr)
     if hair:
         # The photographed waves drive fine tangent relief. The dome and fringe
@@ -358,20 +516,18 @@ def surface_material(out, atlas, attrs, faces, hair, body_photo=None):
         normal/=np.linalg.norm(normal,axis=2,keepdims=True)
         tex=embed_image(out,Image.fromarray(np.uint8(127.5+127.5*normal)),'Hair strand normals')
         material['normalTexture']=dict(index=tex,scale=.56)
+        # The swept forelock has broad highlights; the cropped nape scatters
+        # the bright window more evenly. Keep this response out of base color.
+        x,y,z = xyz.transpose(2,0,1)
+        forelock = smooth(.050,.115,z) * smooth(1.76,1.84,y)
+        rough = .73 - .105*forelock - .025*np.clip((gray-broad)*9,-1,1)
+        rough_image = Image.fromarray(np.uint8(255*rough)).resize((384,224),Image.Resampling.LANCZOS)
+        orm = Image.merge('RGB',(Image.new('L',rough_image.size,255),rough_image,Image.new('L',rough_image.size)))
+        pbr['metallicRoughnessTexture']=dict(index=embed_image(out,orm,'Hair roughness'))
 
     if not hair:
-        x,y,z = xyz.transpose(2,0,1)
-        dx=(np.abs(x)-.036)/.020
-        dy=(y-1.756)/.008
-        eyes=np.clip(1-dx*dx-dy*dy,0,1)*smooth(.085,.122,z)
-        lips=np.exp(-((x/.027)**2+((y-1.686)/.008)**2))*smooth(.11,.14,z)
-        orm=np.zeros_like(canvas)
-        orm[:,:,0]=255
-        orm[:,:,1]=np.uint8(255*(.67-.33*eyes-.13*lips))
-        roughness=Image.new('RGB',(w,HEAD_ROWS+BODY_ROWS),(255,171,0))
-        roughness.paste(Image.fromarray(orm),(0,0))
-        tex=embed_image(out,roughness.resize((512,512),Image.Resampling.LANCZOS),'Skin roughness')
-        pbr['metallicRoughnessTexture']=dict(index=tex)
+        pbr['metallicRoughnessTexture']=dict(index=rough_map)
+        material['normalTexture']=dict(index=normal_map,scale=.55)
         material['extras']={'closedLids':closed_lid_reference(out,atlas,attrs,faces,xyz,gain)}
     out.j['materials'].append(material)
     return len(out.j['materials'])-1
@@ -469,6 +625,38 @@ def fit_jaw(attrs, faces):
     attrs['NORMAL'][affected]=normals[affected]
 
 
+def refine_facial_planes(attrs, faces):
+    """Shape small changes of plane visible in Ari's original portrait and turn."""
+    p = attrs['POSITION']
+    x, y, z = p.T.copy()
+    side = np.abs(x)
+    front = smooth(.092, .126, z)
+
+    # The cheek rolls forward under the lower lid and back toward the jaw.
+    # Taper before the lash margins, nostrils and lip-contact landmark.
+    cheek_y = 1.734 + .11*(side-.038)
+    cheek = np.exp(-((side-.046)/.021)**2 - ((y-cheek_y)/.012)**2)
+    cheek *= front * (1-smooth(1.744, 1.750, y))
+    p[:, 2] += .0021*cheek
+
+    # Preserve the photographed wing span and mouth corners. Give the two
+    # philtral columns and lateral nostril rims their own response to side light.
+    groove = np.exp(-(x/.0034)**2) - .70*np.exp(-((side-.0052)/.0028)**2)
+    philtrum = front * np.exp(-((y-1.697)/.0060)**2) * groove
+    wing = front * np.exp(-((side-.017)/.0042)**2 - ((y-1.708)/.0045)**2)
+    p[:, 2] += .0009*wing - .00075*philtrum
+
+    # Blend the chin into the underside along the oblique contour. The
+    # central chin, jaw width and registered neck sections are kept in place.
+    corner = np.exp(-((side-.037)/.016)**2 - ((y-1.635)/.013)**2)
+    corner *= smooth(.075, .109, z) * (1-smooth(.125, .141, z))
+    p[:, 1] += .00145*corner
+    p[:, 2] += .0010*corner
+
+    moved = cheek + np.abs(philtrum) + wing + corner > .001
+    neighbors = np.unique(faces[moved[faces].any(axis=1)])
+    attrs['NORMAL'][neighbors] = smooth_normals(p, faces, attrs['NORMAL'])[neighbors]
+
 
 def fit_neck_and_shoulders(attrs, faces):
     """Fit the exposed neck and deltoid contour before constructing the outfit."""
@@ -528,7 +716,10 @@ def hairline(p):
     # Keep the helix exposed as the hair passes behind the temple.
     ear_arch=1.763-.4*np.abs(z+.012)
     edge=np.maximum(edge,ear_arch-.12*(1-smooth(1.27,1.58,angle)*(1-smooth(1.92,2.22,angle))))
-    return edge+.0008*np.sin(25*theta)
+    # The low points of the swept fringe are uneven in the front portrait.
+    fringe = .0058*np.exp(-((x+.047)/.014)**2) + .0038*np.exp(-((x+.011)/.012)**2)
+    nape = nape_taper(x) + .0017*np.sin(116*x+.5)
+    return edge-(1-w1)*fringe+w2*nape+.0007*np.sin(25*theta)
 
 
 def scalp_hair(stock, faces):
@@ -577,7 +768,13 @@ def scalp_hair(stock, faces):
     wave=np.sin(74*x+43*y-26*z+2*np.sin(20*z))
     left_wave=np.exp(-((x+.040)/.047)**2-((z-.105)/.061)**2)
     part=np.exp(-((x-.037+(z-.06)*.22)/.006)**2)*smooth(.035,.11,z)
-    volume=.006+.011*crown+.014*left_wave+.0023*wave-.004*part
+    # The front reference has three overlapping waves that sweep down toward
+    # Ari's temple. Model the broad ridges so their outline also reads in profile.
+    sweep=y-1.820-.37*x-.007*np.sin(66*x+18*(z-.09))
+    ridges=(np.exp(-(sweep/.008)**2)+.97*np.exp(-((sweep-.027)/.009)**2)
+            +.78*np.exp(-((sweep-.053)/.011)**2))
+    fringe=smooth(.048,.108,z)*(1-smooth(.028,.066,x))
+    volume=.006+.011*crown+.015*left_wave+.0023*wave-.005*part+fringe*(.002+.0135*ridges)
     n=attrs['NORMAL']
     n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-9)
     p+=n*(root*volume-.00045*(1-root))[:,None]
@@ -592,11 +789,14 @@ def add_wisps(attrs, faces):
     centre=tri.mean(axis=1)
     depth=centre[:,1]-hairline(centre)
     area=np.linalg.norm(np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]),axis=1)
-    density=area*smooth(.006,.017,depth)*(.42+1.2*np.exp(-((depth-.021)/.015)**2))
-    locks=rng.choice(len(faces),size=440,replace=True,p=density/density.sum())
+    density=area*smooth(.003,.012,depth)*(.22+1.2*np.exp(-((depth-.018)/.015)**2))
+    fringe=density*smooth(.077,.117,centre[:,2])*(1-smooth(.030,.073,centre[:,0]))
+    fringe*=np.exp(-((depth-.015)/.017)**2)
+    broad_locks=rng.choice(len(faces),size=26,replace=False,p=fringe/fringe.sum())
+    fine_locks=rng.choice(len(faces),size=176,replace=True,p=density/density.sum())
     extra={k:[] for k in attrs}
     indices=[]
-    for index in locks:
+    for lock,index in enumerate(np.concatenate((broad_locks,fine_locks))):
         face=faces[index]
         bary=rng.dirichlet([1.,1.,1.])
         root=bary@attrs['POSITION'][face]
@@ -610,23 +810,34 @@ def add_wisps(attrs, faces):
         t/=max(1e-6,np.linalg.norm(t))
         b=np.cross(n,t)
         uv=bary@attrs['TEXCOORD_0'][face]
-        length=rng.uniform(.011,.029)
-        wave=rng.uniform(-.003,.003)
-        lift=rng.uniform(.0009,.0031)
-        width=rng.uniform(.00018,.00054)
+        broad=lock<len(broad_locks)
+        length=rng.uniform(.023,.039) if broad else rng.uniform(.010,.025)
+        wave=rng.uniform(-.004,.004)
+        lift=rng.uniform(.0038,.0072) if broad else rng.uniform(.0016,.0038)
+        width=rng.uniform(.0015,.0031) if broad else rng.uniform(.00022,.00056)
+        root_angle=np.arctan2(root[0],root[2]-AXIS_Z)
         start=len(attrs['POSITION'])+len(extra['POSITION'])
         # The root's weights keep each fine strand following its scalp triangle.
         vertex=face[np.argmax(bary)]
         for k in range(7):
             s=k/6
-            pos=root+t*(length*s)+b*(wave*np.sin(pi*s))+n*(lift*np.sin(pi*s)-.00035-.5*(length*s)**2/.10)
-            for sign in (-1,1):
-                extra['POSITION'].append(pos+sign*b*width*(1-.97*s))
-                extra['NORMAL'].append((n+sign*.36*b)/np.sqrt(1+.36**2))
-                extra['TEXCOORD_0'].append(uv)
+            arc=t*(length*s)+b*(wave*np.sin(pi*s))
+            pos=root+arc+n*(lift*np.sin(pi*s)-.0006-.5*(length*s)**2/.105)
+            radius=width*(1-.97*s)
+            for flank in (-1,0,1):
+                extra['POSITION'].append(pos+flank*b*radius+n*(1-abs(flank))*.38*radius)
+                normal=n+flank*.38*b
+                extra['NORMAL'].append(normal/np.linalg.norm(normal))
+                # Sample a strand of the source photo along the lock. A
+                # constant UV collapses the tangent frame for its normal map.
+                sample=root+arc*.42+flank*b*radius
+                angle=np.arctan2(sample[0],sample[2]-AXIS_Z)
+                du=((angle-root_angle+pi)%(2*pi)-pi)/(2*pi)
+                extra['TEXCOORD_0'].append(uv+[du,(root[1]-sample[1])/(TOP-BOTTOM)])
                 for attr in ('JOINTS_0','WEIGHTS_0'):
                     extra[attr].append(attrs[attr][vertex])
             if k:
-                a=start+2*k-2
-                indices.extend(((a,a+2,a+1),(a+1,a+2,a+3)))
+                for j in range(2):
+                    a=start+3*(k-1)+j
+                    indices.extend(((a,a+3,a+1),(a+1,a+3,a+4)))
     return {k:np.concatenate((v,extra[k])) for k,v in attrs.items()},np.concatenate((faces,indices))

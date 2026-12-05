@@ -47,11 +47,13 @@ function assertArmsClearOfShirt(label) {
   }
 }
 
-function watchSeatTransfer(frames) {
-  for(let i=0;i<frames;i++){
+function watchSeatTransfer(done) {
+  for(let i=0;i<240;i++){
     ticks(1);
     if(i%6===0 && snap().seatAmount>.01)assertArmsClearOfShirt('Seat transfer at '+snap().seatAmount);
+    if(done())return;
   }
+  assert.fail('Seat transfer did not finish within four seconds');
 }
 
 function checkSeatContact(id) {
@@ -190,8 +192,21 @@ assert.equal(snap().state, 'playing');
   console.log('PASS walking head stability during alternating keyboard corrections at '+doorHz+' Hz');
   tap('Escape');element('reset').click();ticks(3);
 }
-tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 67);
-tap('KeyC'); ticks(1); assert.equal(drawnCamera.fov, 56);
+// A momentary eye inspection should follow the character in either camera
+// mode and restore that same mode on the very first released frame.
+for(const fov of [56,67]){
+  if(fov===67){tap('KeyC');ticks(1);}
+  press('KeyV',true);ticks(1);
+  const eyes=new T.Vector3().fromArray(window.apartmentQA.pose().eyes);
+  const inFront=drawnCamera.position.clone().sub(eyes);
+  const forward=new T.Vector3(0,0,1).applyQuaternion(drawnScene.getObjectByName('Ari Kale').quaternion);
+  assert.ok(inFront.length()<.50 && inFront.normalize().dot(forward)>.98);
+  assert.ok(Math.abs(drawnCamera.fov-24)<.001 && snap().ariVisible);
+  press('KeyV',false);ticks(1);
+  assert.equal(drawnCamera.fov,fov);
+  assert.equal(snap().ariVisible,fov===56);
+}
+tap('KeyC');ticks(1);
 tap('Escape'); assert.equal(snap().state, 'paused');
 const pausedPosition = player();
 press('KeyW', true); ticks(16); press('KeyW', false);
@@ -205,11 +220,11 @@ event(canvas, 'pointerdown', { pointerId:1, clientX:0, clientY:0, button:0 });
 event(canvas, 'pointermove', { pointerId:1, clientX:90, clientY:0 });
 event(canvas, 'pointerup', { pointerId:1 });
 walk(2.65,3.49); walk(1.45,3.53); walk(1.36,3.21);
-expectAction('sofa'); tap('KeyE'); watchSeatTransfer(135);
+expectAction('sofa'); tap('KeyE'); watchSeatTransfer(()=>snap().seatAmount===1);
 assert.equal(snap().seat, 'sofa'); assert.equal(snap().seatAmount, 1);
 assert.equal(ui('prompt-text'), 'Stand up');
 ticks(85);checkSeatContact('sofa');
-tap('KeyE'); watchSeatTransfer(95); assert.equal(snap().seat, undefined);
+tap('KeyE'); watchSeatTransfer(()=>!snap().seat); assert.equal(snap().seat, undefined);
 console.log('PASS E auto-approach to sofa, full seated pose, E stand');
 
 walk(1.36,1.00); walk(2.42,.69);
@@ -230,10 +245,10 @@ cycleDoor('bed-door', 'Bedroom door', false, 'hall');
 cycleDoor('bed-door', 'Bedroom door', true, 'hall');
 walk(5.68,3.35); assert.equal(snap().room,'bedroom');
 walk(5.50,2.45); useToggle('bed-fan',false);
-walk(5.90,1.92); expectAction('bed'); tap('KeyE'); ticks(135);
+walk(5.90,1.92); expectAction('bed'); tap('KeyE'); watchSeatTransfer(()=>snap().seatAmount===1);
 assert.equal(snap().seat,'bed'); assert.equal(snap().seatAmount,1);
 ticks(65);checkSeatContact('bed');
-tap('KeyE'); ticks(95); assert.equal(snap().seat,undefined);
+tap('KeyE'); watchSeatTransfer(()=>!snap().seat); assert.equal(snap().seat,undefined);
 walk(5.93,1.23); useToggle('bedside-lamp',false);
 console.log('PASS E toggles bedroom fan/lamp, sits on bed and stands');
 walk(5.77,3.35); cycleFromInside('bed-door','Bedroom door',3.35); walk(4.45,3.35);
@@ -332,6 +347,8 @@ button(0,true); button(0,false); ticks(145);
 assert.equal(snap().actions['kitchen-tap'],false,'Second A press stops the tap');
 button(3,true); button(3,false); assert.equal(drawnCamera.fov,67);
 button(3,true); button(3,false); assert.equal(ui('toast'),'Third person');
+button(11,true); assert.ok(Math.abs(drawnCamera.fov-24)<.001);
+button(11,false); assert.equal(drawnCamera.fov,56);
 button(9,true); button(9,false); assert.equal(snap().state,'paused');
 const padPause = player();
 pad.axes[0]=.75; ticks(20); assert.deepEqual(player(),padPause);
@@ -471,7 +488,7 @@ function fresh() {
   event(canvas,'pointerup',{pointerId:9});
 }
 function seatedDrink(id) {
-  expectAction(id); tap('KeyE'); ticks(150);
+  expectAction(id); tap('KeyE'); watchSeatTransfer(()=>snap().seatAmount===1);
   assert.equal(snap().seat,id); assert.equal(snap().seatAmount,1);
   assert.ok(snap().held && !element('drink').hidden);
   const qa=window.apartmentQA, cup=drawnScene.getObjectByName('Steel water tumbler');
@@ -491,7 +508,7 @@ function seatedDrink(id) {
   const returned=qa.joints().sides[0];
   assert.ok(Math.abs(returned.elbowFlex-before[0].elbowFlex)<7,
     id+' drink recovery changed elbow flexion from '+before[0].elbowFlex+' to '+returned.elbowFlex);
-  tap('KeyE'); ticks(90);
+  tap('KeyE'); watchSeatTransfer(()=>!snap().seat);
   assert.ok(!snap().seat && snap().held,'Standing up emptied the occupied hand');
   console.log('PASS carry, sit, sip and stand with cup on '+id,JSON.stringify(result));
 }
