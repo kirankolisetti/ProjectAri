@@ -51,8 +51,8 @@ export async function runHandlingTour({walk,interactWith,tap,key,until,delay,sna
     if(!action?.startsWith('release-')&&!action?.startsWith('put-'))throw Error('No release available for '+id+' at '+JSON.stringify(snap().player));
     await interactWith(action);
     await until(()=>!snap().item&&ready(),4500,'Failed to release '+id);await delay(550);
-    // The pail can roll after a rim landing. Give it room to right itself or rest on its side.
-    if(id==='bucket')await walk(8.34,5.76);
+    // Back out along the clear approach. A rolling pail can occupy the tile beside the drop.
+    if(id==='bucket')await walk(7.64,5.55);
     let rest;
     try { rest=await until(()=>{
       const r=qa.itemSupport(id);return ((r.supported&&r.speed<.09)||r.asleep)&&r;

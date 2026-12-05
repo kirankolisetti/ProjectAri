@@ -179,6 +179,7 @@ function createMotion(root, skin) {
     }));
     return { s, side, hand, middle, fingers, sole: soleProfile(named[side+'Foot'],named[side+'ToeBase'],s), toe: named[side+'ToeBase'],
       groundY:0, stanceAnchor:vector(), stanceYaw:0, lockedStance:false, turnPlant:false,
+      trackInset:0, takeoffInset:0,
       indexPad:i?10322:7180, shoulder:named[side+'Shoulder'],
       plantYaw: 0, turnLift: 0, lastFoot:vector(), seatPlant:vector(), brakePlant:vector(), braking:false,
       palmLength:.72*rest.get(hand).position.distanceTo(rest.get(middle).position),
@@ -392,7 +393,9 @@ function createMotion(root, skin) {
     // At half a cycle the two ankles may differ by half a lateral stride.
     // Reserve a gap between them at the gather, with a wider opening step.
     const stepSpan=stride*lerp(1,state.walk,sideStep);
-    const halfWidth=Math.max(.112,.071+.25*lateral*stepSpan);
+    const restHalfWidth=.112;
+    const openHalfWidth=Math.max(restHalfWidth,.071+.25*lateral*stepSpan);
+    const forwardTrack=forwardWalk*smoothstep(direction.z,.86,.99);
     if(stride>0)state.phase=(state.phase+dt*speed/stride)%1;
     pivotFeet(dt,speed,seated);
     state.readyToSit=!pivotStep && limbs.every(limb=>limb.turnLift<.002 &&
@@ -579,7 +582,24 @@ function createMotion(root, skin) {
         : lerp(-.045,.12,smoothstep(backT,0,1));
       pitch=lerp(pitch,backPitch,reverse)*(1-sideStep*.94);
       if(phase>support)toeRelease=lerp(toeRelease,1,reverse*smoothstep(backT,.66,.96));
-      const sidestep = phase>support ? .008*Math.sin(Math.PI*(phase-support)/(1-support))**2*moving : 0;
+      // Straight walking places the ankles roughly 13% of a leg length apart.
+      // Change lanes with the airborne foot and keep the last placement at rest.
+      const swingProgress=(phase-support)/(1-support);
+      const sidestep=phase>support ? .008*Math.sin(Math.PI*swingProgress)**2*moving : 0;
+      if(phase<=support)limb.takeoffInset=limb.trackInset;
+      else if(speed>.05 && !feetAnchored){
+        const walkHalfWidth=.065*(limb.leg.upper+limb.leg.lower);
+        let inset=(restHalfWidth-walkHalfWidth)*forwardTrack;
+        if(lateral>.03){
+          // A switch to strafing can carry the hips across the planted foot.
+          // Land outside its actual footprint, including diagonal changes.
+          target.copy(limbs[1-i].lastFoot).applyMatrix4(parentInverse);
+          const openX=sign*(openHalfWidth+sidestep)+direction.x*(offset+stepCenter);
+          inset=Math.min(inset,sign*(openX-target.x)-.10);
+        }
+        limb.trackInset=lerp(limb.takeoffInset,inset,smoothstep(swingProgress,0,.88));
+      }
+      const halfWidth=openHalfWidth-limb.trackInset;
       const angle = pitch*legWeight*(1-sit);
       const slot = clamp(flatSoleSlot+angle/pitchStep,0,limb.sole.heights.length-1.001);
       const lo = Math.floor(slot);
@@ -601,7 +621,6 @@ function createMotion(root, skin) {
       if(flatStance && Math.abs(yawDifference(limb.stanceYaw,limb.plantYaw))>.18)limb.turnPlant=true;
       // A change of heading can take the hip far from its old line of travel.
       // Roll off the planted ball, then carry the old heading into the lifted swing.
-      const swingProgress=(phase-support)/(1-support);
       const turningSupport=limb.turnPlant && swingProgress<.52;
       if(flatStance || turningSupport){
         const release=turningSupport?smoothstep(swingProgress,0,.52):smoothstep(stancePhase,.67,.87);
@@ -633,11 +652,13 @@ function createMotion(root, skin) {
         // world footprints through descent and rise, then step out in reverse.
         const step=clamp((options.seatFootwork||0)*2-i,0,1);
         const distance=Math.max(0,(options.seatStepBack||0)+(i===0?.021:-.021));
-        const travel=distance*smoothstep(step,0,1);
+        const progress=smoothstep(step,0,1), travel=distance*progress;
+        // Open the walking stance one foot at a time to support the seat transfer.
+        const outward=sign*limb.trackInset*progress;
         limb.ankle.copy(limb.seatPlant);
-        limb.ankle.x-=Math.sin(root.rotation.y)*travel;
-        limb.ankle.z-=Math.cos(root.rotation.y)*travel;
-        limb.ankle.y+=Math.min(.042,distance*.30)*Math.sin(Math.PI*step)**2;
+        limb.ankle.x+=Math.cos(limb.plantYaw)*outward-Math.sin(root.rotation.y)*travel;
+        limb.ankle.z-=Math.sin(limb.plantYaw)*outward+Math.cos(root.rotation.y)*travel;
+        limb.ankle.y+=Math.min(.042,Math.hypot(distance,limb.trackInset)*.30)*Math.sin(Math.PI*step)**2;
         limb.ankle.applyMatrix4(parentInverse);
       }
       else limb.ankle.lerp(limb.sitAnkle, sit);
@@ -1004,7 +1025,7 @@ function createMotion(root, skin) {
     Object.assign(state,{clock:0,breathPhase:0,attention:0,phase:.005,walk:0,turn:0,sitting:0,reach:0,crouch:0,lowGrip:0,lookYaw:0,lookPitch:0,hold:0,blinkTime:2.7,blinkAge:1});
     feetAnchored=false;hasReachTarget=false;previousSpeed=0;state.groundMid=0;state.turnDrop=0;
     approachingLadle=false;
-    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
+    for(const limb of limbs){limb.groundY=0;limb.lockedStance=false;limb.braking=false;limb.trackInset=0;limb.takeoffInset=0;limb.roll=0;limb.twistAngle=null;limb.rollAmount=0;limb.releaseRoll=0;limb.lapLift=0;limb.lapTilt=0;limb.lapClock=0;}
     direction.set(0,0,1); hasPosition=false; reachIndex=0;
     update(0,{});
   }

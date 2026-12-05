@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {T, bootLocalGame} from './local-game.mjs';
+import {ApartmentSimulation} from '../simulation.mjs';
 
 await bootLocalGame();
 const {createAri} = await import('../character/ari.js');
@@ -26,15 +27,39 @@ for (const rate of [30,60,120,'variable']) {
       const pose=actor.measureJoints();
       for (const [i,side] of sides.entries()) {
         const wrist=pose.points[side+'Hand'], joints=pose.sides[i];
+        const ankle=pose.points[side+'Foot'];
         skin.getVertexPosition(toeTips[i],point).applyMatrix4(skin.matrixWorld);
         samples[i].push({phase:(actor.state.phase+.5*i)%1, knee:joints.kneeFlex,
-          elbow:joints.elbowFlex, wristX:wrist[0], wristZ:wrist[2], toeY:point.y, toeZ:point.z});
+          elbow:joints.elbowFlex, wristX:wrist[0], wristZ:wrist[2], toeY:point.y, toeZ:point.z,
+          ankleX:ankle[0], ankleZ:ankle[2]+actor.root.position.z});
       }
     }
 
     const context=speed+' m/s, '+rate+' Hz';
     const cadence=120*cycles/measuredTime;
     assert.ok(cadence>minCadence && cadence<maxCadence,'Walking cadence at '+context);
+    const contacts=[];
+    for(const [i,leg] of samples.entries()){
+      const lateral=leg.map(s=>s.ankleX);
+      assert.ok(Math.max(...lateral)-Math.min(...lateral)<.025,'Foot swung too far sideways at '+context);
+      for(let k=1;k<leg.length;k++){
+        const a=leg[k-1],b=leg[k];
+        if(b.phase>=a.phase)continue;
+        const mix=(1-a.phase)/(1+b.phase-a.phase);
+        contacts.push({side:i,x:T.MathUtils.lerp(a.ankleX,b.ankleX,mix),z:T.MathUtils.lerp(a.ankleZ,b.ankleZ,mix)});
+      }
+    }
+    contacts.sort((a,b)=>a.z-b.z);
+    assert.ok(contacts.length>=6,'Missing alternating foot contacts at '+context);
+    for(let k=2;k<contacts.length;k++){
+      const [a,b,c]=contacts.slice(k-2,k+1);
+      assert.ok(a.side===c.side && b.side!==c.side,'Foot contact order at '+context);
+      // Width is perpendicular to two landings of the same foot, measured to
+      // the intervening ankle. Compare like landmarks with the CMU walks.
+      const dx=c.x-a.x,dz=c.z-a.z,span=Math.hypot(dx,dz);
+      const width=((b.x-a.x)*dz-(b.z-a.z)*dx)/span*(b.side===1?1:-1);
+      assert.ok(width>.085 && width<.145,'Forward ankle track at '+context+': '+width+' m');
+    }
     for (const leg of samples) {
       const toeOff=[], kneeInSwing=[], elbow=[], wristX=[], forward=[], backward=[];
       let toeTravel=0, plantedToe=null, preSwingKnee;
@@ -72,6 +97,36 @@ for (const rate of [30,60,120,'variable']) {
     console.log('PASS forward walk at '+context+', '+cadence.toFixed(1)+' steps/min');
   }
 }
+
+// Switch from a narrow forward walk to a first-person diagonal or sidestep
+// during each quarter of the stride. Measure the actual ankles under load.
+const strafeActor=await createAri(), feet=sides.map(side=>
+  strafeActor.root.getObjectByName('Skin').skeleton.bones.find(b=>b.name.endsWith(side+'Foot')));
+const rightFoot=new T.Vector3(),leftFoot=new T.Vector3();
+for(const angle of [-Math.PI/2,-Math.PI/4,Math.PI/4,Math.PI/2]){
+  for(const changeAt of [1.60,1.86,2.11,2.36]){
+    const sim=new ApartmentSimulation();
+    strafeActor.root.position.set(0,0,0);strafeActor.reset();
+    let passes=0;
+    for(let frame=0;frame<420;frame++){
+      const t=frame/120,dir=t<changeAt?0:angle;
+      sim.advance(1/120,{x:.62*Math.sin(dir),z:Math.cos(dir)});
+      const p=sim.player;
+      strafeActor.root.position.set(p.x,p.y,p.z);
+      strafeActor.update(1/120,{speed:p.speed,directionalSteps:true,floorAt:()=>0});
+      if(t<changeAt)continue;
+      feet[0].getWorldPosition(rightFoot);feet[1].getWorldPosition(leftFoot);
+      const width=leftFoot.x-rightFoot.x;
+      assert.ok(width>0,'Ankles crossed while changing direction');
+      if(Math.abs(leftFoot.z-rightFoot.z)<.16){
+        assert.ok(width>.075,'Narrow clearance as the striding feet passed');
+        passes++;
+      }
+    }
+    assert.ok(passes>0,'Missing passing step during direction change');
+  }
+}
+console.log('PASS forward walk into left and right sidesteps and diagonals');
 
 // Accelerate sideways into a sharp change of heading while the inside sole
 // is loaded. Test visible skin in world space, including the opposite turn.
